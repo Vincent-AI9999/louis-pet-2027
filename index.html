@@ -18315,7 +18315,6 @@ window.LOUIS_REMEDIAL_BANK = {
   window.LOUIS_FULL_TESTS = FULL_TESTS;
 
   function defaultState() {
-    const migTs = Date.now();
     return {
       settings: {
         theme: "light",
@@ -18325,32 +18324,13 @@ window.LOUIS_REMEDIAL_BANK = {
         examMode: false,
         hideGuide: false
       },
-      // Pre-recorded progress completed by Louis on the previous app (Days 1-3)
-      completedDays: {
-        "1": { at: migTs - 172800000, date: getTodayStr(), note: "Đã hoàn thành trên bản cũ" },
-        "2": { at: migTs - 86400000, date: getTodayStr(), note: "Đã hoàn thành trên bản cũ" },
-        "3": { at: migTs, date: getTodayStr(), note: "Đã hoàn thành trên bản cũ" }
-      },
+      completedDays: {},
       examPartResults: {},
       writingEssays: [],
       speakingScores: {},
       mistakeBank: {},
       remedialDone: {},
-      dailyLogs: [
-        {
-          id: "migrated_day1_3",
-          date: getTodayStr(),
-          ts: migTs,
-          type: "manual",
-          title: "Tiến độ chuyển từ app cũ: Đã hoàn thành Ngày 1, Ngày 2 & Ngày 3",
-          skill: "mixed",
-          raw: 3,
-          max: 3,
-          scale: null,
-          durationSec: 2700,
-          wrongItems: []
-        }
-      ],
+      dailyLogs: [],
       parentCheckins: {},
       customVocab: [],
       masteredVocab: []
@@ -18361,24 +18341,25 @@ window.LOUIS_REMEDIAL_BANK = {
 
   function loadState() {
     const raw = safeStorage.get(STORAGE_KEY);
-    if (!raw) {
-      // First load on new app: keep pre-recorded Days 1-3 from old app!
-      safeStorage.set(STORAGE_KEY, JSON.stringify(appState));
-      return;
-    }
+    if (!raw) return;
     try {
       const parsed = JSON.parse(raw);
       appState = Object.assign(defaultState(), parsed);
       appState.settings = Object.assign(defaultState().settings, parsed.settings || {});
-      // If user previously opened empty state before Days 1-3 migration, auto-apply Days 1-3 cleanly
-      if (!parsed.completedDays || Object.keys(parsed.completedDays).length === 0) {
-        const d = defaultState();
-        appState.completedDays = Object.assign({}, d.completedDays, appState.completedDays || {});
-        if (!appState.dailyLogs.some(l => l.id === "migrated_day1_3")) {
-          appState.dailyLogs.unshift(d.dailyLogs[0]);
+      // Clean up any temporary old-app migration entries so Louis starts cleanly from Day 1
+      let cleaned = false;
+      Object.keys(appState.completedDays || {}).forEach(k => {
+        if (appState.completedDays[k] && appState.completedDays[k].note === "Đã hoàn thành trên bản cũ") {
+          delete appState.completedDays[k];
+          cleaned = true;
         }
-        safeStorage.set(STORAGE_KEY, JSON.stringify(appState));
+      });
+      if (Array.isArray(appState.dailyLogs)) {
+        const before = appState.dailyLogs.length;
+        appState.dailyLogs = appState.dailyLogs.filter(l => l.id !== "migrated_day1_3");
+        if (appState.dailyLogs.length !== before) cleaned = true;
       }
+      if (cleaned) safeStorage.set(STORAGE_KEY, JSON.stringify(appState));
     } catch (e) { console.warn("State parse warning:", e); }
   }
 
@@ -18948,44 +18929,30 @@ window.LOUIS_REMEDIAL_BANK = {
     const hideGuide = !!appState.settings.hideGuide;
 
     pane.innerHTML = `
-      <!-- BẢNG HƯỚNG DẪN CÁCH HỌC TỪNG BƯỚC CHO LOUIS -->
-      <div class="card" style="border-left:5px solid var(--primary);">
+      <!-- HƯỚNG DẪN 4 BƯỚC GỌN NHẸ -->
+      <div class="card" style="padding:1rem 1.15rem; border-left:4px solid var(--primary);">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-          <div>
-            <h2 style="margin-bottom:0.1rem;">📋 Hướng dẫn 4 bước học mỗi ngày cho Louis</h2>
-            <p class="muted" style="font-size:0.82rem;">Chỉ cần làm đúng 4 bước ngắn gọn này (~45 phút/ngày), điểm sẽ lên đều từ <strong>138 → 155+</strong>!</p>
-          </div>
-          <button class="btn btn-outline btn-sm" onclick="toggleStudentGuide()">${hideGuide ? "Mở hướng dẫn ▾" : "Thu gọn ▴"}</button>
+          <strong style="font-family:var(--font-head); font-size:1.02rem; color:var(--primary);">📋 Cách học 4 bước mỗi ngày (~45 phút)</strong>
+          <button class="btn btn-outline btn-sm" onclick="toggleStudentGuide()">${hideGuide ? "Mở ▾" : "Ẩn ▴"}</button>
         </div>
-
         ${!hideGuide ? `
-          <div class="steps-4">
-            <div class="step-tile">
-              <span class="step-num">1</span>
-              <strong style="font-size:0.86rem;">Làm bài hôm nay</strong>
-              <span class="muted" style="font-size:0.78rem;">Bấm lần lượt <strong>Bài 1 → Bài 2 → Bài 3</strong> ở khung dưới. Bài Nghe nhớ bấm nghe kỹ 2 lần!</span>
+          <div class="steps-4" style="margin-top:0.65rem;">
+            <div class="step-tile" style="padding:0.65rem 0.75rem;">
+              <div style="display:flex; align-items:center; gap:0.4rem;"><span class="step-num">1</span><strong style="font-size:0.83rem;">Làm bài hôm nay</strong></div>
+              <span class="muted" style="font-size:0.76rem;">Làm lần lượt Bài 1 → 2 → 3 bên dưới.</span>
             </div>
-            <div class="step-tile">
-              <span class="step-num" style="background:var(--amber);">2</span>
-              <strong style="font-size:0.86rem;">Nộp & Đọc giải thích</strong>
-              <span class="muted" style="font-size:0.78rem;">Bấm <strong>✅ Chấm điểm</strong>. Xem các câu đỏ và đọc dòng giải thích tiếng Việt để nhớ bẫy.</span>
+            <div class="step-tile" style="padding:0.65rem 0.75rem;">
+              <div style="display:flex; align-items:center; gap:0.4rem;"><span class="step-num" style="background:var(--amber);">2</span><strong style="font-size:0.83rem;">Chấm &amp; Xem bẫy</strong></div>
+              <span class="muted" style="font-size:0.76rem;">Bấm Nộp bài, đọc giải thích ở câu đỏ.</span>
             </div>
-            <div class="step-tile">
-              <span class="step-num" style="background:var(--rose);">3</span>
-              <strong style="font-size:0.86rem;">Sửa lỗi ngay</strong>
-              <span class="muted" style="font-size:0.78rem;">Nếu có câu sai, bấm tab <strong>🔧 Sửa lỗi</strong> để làm thêm các dạng bài khác cho tới khi đạt ≥80%.</span>
+            <div class="step-tile" style="padding:0.65rem 0.75rem;">
+              <div style="display:flex; align-items:center; gap:0.4rem;"><span class="step-num" style="background:var(--rose);">3</span><strong style="font-size:0.83rem;">Sửa lỗi ngay</strong></div>
+              <span class="muted" style="font-size:0.76rem;">Vào tab <strong>🔧 Sửa lỗi</strong> luyện đạt ≥80%.</span>
             </div>
-            <div class="step-tile">
-              <span class="step-num" style="background:var(--emerald);">4</span>
-              <strong style="font-size:0.86rem;">Báo Bố Mẹ chấm</strong>
-              <span class="muted" style="font-size:0.78rem;">Bấm <strong>✅ Xong Ngày hôm nay</strong> rồi mời Bố/Mẹ vào nút <strong>👨‍👩‍👦 Bố Mẹ</strong> kiểm tra cuối ngày!</span>
+            <div class="step-tile" style="padding:0.65rem 0.75rem;">
+              <div style="display:flex; align-items:center; gap:0.4rem;"><span class="step-num" style="background:var(--emerald);">4</span><strong style="font-size:0.83rem;">Gửi Bố Mẹ</strong></div>
+              <span class="muted" style="font-size:0.76rem;">Bấm <strong>✅ Xong Ngày</strong> &amp; gửi Zalo.</span>
             </div>
-          </div>
-
-          <div class="callout callout-amber" style="margin-top:0.8rem; margin-bottom:0; font-size:0.82rem;">
-            <strong>💡 2 Mẹo quan trọng nhất giúp Louis tăng +20 điểm Nghe & Đọc:</strong><br>
-            • <strong>Khi Nghe (129 → 155+):</strong> Đừng chọn vội từ đầu tiên nghe thấy! Người nói hay đổi ý ở cuối câu (<em>actually, instead, in the end</em>).<br>
-            • <strong>Khi Đọc (131 → 155+):</strong> Đáp án đúng hay dùng <em>từ đồng nghĩa</em> chứ không lặp nguyên chữ. Part 2 luôn kiểm tra đủ <strong>3/3 yêu cầu</strong>!
           </div>
         ` : ""}
       </div>
@@ -19821,7 +19788,7 @@ window.LOUIS_REMEDIAL_BANK = {
             <button class="btn btn-outline btn-sm" id="l3-trb" onclick="toggleEl('l3-tr')" ${appState.settings.examMode ? "disabled" : ""}>📄 Lời thoại</button>
           </div>
         </div>
-        <audio id="l3-player" class="cambridge-audio-el" controls controlsList="nodownload" src="${src}" onerror="fallbackL3()"></audio>
+        <audio id="l3-player" class="cambridge-audio-el" controls controlsList="nodownload" preload="metadata" src="${src}" onerror="fallbackL3()"></audio>
       </div>
       <div class="card">
         <h3 style="text-align:center; color:var(--primary); margin-bottom:0.8rem;">📌 ${escHtml(p3.title)}</h3>
@@ -19876,7 +19843,7 @@ window.LOUIS_REMEDIAL_BANK = {
             <button class="btn btn-outline btn-sm" id="l4-trb" onclick="toggleEl('l4-tr')" ${appState.settings.examMode ? "disabled" : ""}>📄 Lời thoại</button>
           </div>
         </div>
-        <audio id="l4-player" class="cambridge-audio-el" controls controlsList="nodownload" src="${src}" onerror="fallbackL4()"></audio>
+        <audio id="l4-player" class="cambridge-audio-el" controls controlsList="nodownload" preload="metadata" src="${src}" onerror="fallbackL4()"></audio>
       </div>
       <div class="transcript-box" id="l4-tr" style="display:none; margin-bottom:1rem; max-height:280px; overflow-y:auto;">${p4.turns.map(t => `<div class="turn-line"><span class="turn-sp">${escHtml(t.speaker)}:</span>${escHtml(t.text)}</div>`).join("")}</div>
       ${p4.questions.map((q, i) => `
@@ -20517,53 +20484,25 @@ window.LOUIS_REMEDIAL_BANK = {
         </div>
       </div>
 
-      <div class="grid-2">
-        <div class="card" style="margin:0;"><h3>📈 Biểu đồ Điểm Scale</h3>${buildSvgChart(sc)}</div>
-        <div class="card" style="margin:0;">
-          <h3>🗓️ Lịch học 28 ngày</h3>
-          <div class="cal-grid" style="margin-top:0.5rem;">
-            ${calCells.map(c => `<div class="cal-cell ${c.count ? "has-study" : ""} ${c.signed ? "has-signoff" : ""} ${c.isToday ? "is-today" : ""}" onclick="pickParentDate('${c.iso}')"><div>${c.day}</div><div style="font-size:0.65rem;">${c.count ? c.count + "b" : "·"}${c.signed ? "✓" : ""}</div></div>`).join("")}
+      <details class="clean-fold">
+        <summary>📊 Xem Biểu đồ tiến bộ, Lịch 28 ngày &amp; Độ chính xác 10 phần</summary>
+        <div class="grid-2" style="margin-top:0.85rem;">
+          <div class="card-soft" style="margin:0;"><h3>📈 Biểu đồ Điểm Scale</h3>${buildSvgChart(sc)}</div>
+          <div class="card-soft" style="margin:0;">
+            <h3>🗓️ Lịch học 28 ngày</h3>
+            <div class="cal-grid" style="margin-top:0.45rem;">
+              ${calCells.map(c => `<div class="cal-cell ${c.count ? "has-study" : ""} ${c.signed ? "has-signoff" : ""} ${c.isToday ? "is-today" : ""}" onclick="pickParentDate('${c.iso}')"><div>${c.day}</div><div style="font-size:0.65rem;">${c.count ? c.count + "b" : "·"}${c.signed ? "✓" : ""}</div></div>`).join("")}
+            </div>
           </div>
         </div>
-      </div>
-
-      <details class="clean-fold" style="margin-top:1.1rem;">
-        <summary>📝 Ghi nhận nhanh điểm bài Louis làm trên app cũ / bài giấy</summary>
-        <div style="margin-top:0.75rem; display:flex; flex-direction:column; gap:0.65rem;">
-          <p class="muted" style="font-size:0.8rem;">Nếu Louis đã làm bài ở app cũ hoặc làm đề giấy, Bố/Mẹ nhập nhanh vào đây để cập nhật ngay vào Nhật ký &amp; Biểu đồ điểm!</p>
-          <div class="grid-3">
-            <label style="font-size:0.78rem; font-weight:700;">Kỹ năng
-              <select id="man-skill" style="width:100%; margin-top:0.2rem;">
-                <option value="listening">🎧 Listening (thang 25 câu)</option>
-                <option value="reading">📖 Reading (thang 32 câu)</option>
-                <option value="writing">✍️ Writing (thang 20 điểm)</option>
-                <option value="speaking">🗣️ Speaking (thang 30 điểm)</option>
-              </select>
-            </label>
-            <label style="font-size:0.78rem; font-weight:700;">Số câu/điểm đúng
-              <input id="man-raw" type="number" min="0" max="40" value="18" style="width:100%; margin-top:0.2rem;">
-            </label>
-            <label style="font-size:0.78rem; font-weight:700;">Tổng số câu/điểm
-              <input id="man-max" type="number" min="1" max="40" value="25" style="width:100%; margin-top:0.2rem;">
-            </label>
-          </div>
-          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-            <input id="man-title" type="text" style="flex:1; min-width:200px;" placeholder="Tên bài (VD: Bài Listening Ngày 3 trên app cũ)">
-            <button class="btn btn-emerald" onclick="addManualRecord()">💾 Ghi nhận vào hệ thống</button>
-          </div>
-        </div>
-      </details>
-
-      <details class="clean-fold" style="margin-top:1.1rem;" open>
-        <summary>🔥 Độ chính xác 10 phần Reading & Listening (Đỏ <65% · Vàng 65–79% · Xanh ≥80%)</summary>
-        <div class="grid-2" style="margin-top:0.75rem; gap:0.65rem;">
+        <div class="grid-2" style="margin-top:0.85rem; gap:0.6rem;">
           ${["listening_1","listening_2","listening_3","listening_4","reading_1","reading_2","reading_3","reading_4","reading_5","reading_6"].map(pid => {
             const m = window.LOUIS_PART_META[pid], st = partAcc[pid], pct = st.max ? Math.round((st.raw / st.max) * 100) : 0;
             const col = !st.max ? "var(--border)" : pct >= 80 ? "var(--emerald)" : pct >= 65 ? "var(--amber)" : "var(--rose)";
-            return `<div class="card-soft" style="margin:0; padding:0.65rem 0.85rem;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.3rem;">
-                <strong style="font-size:0.83rem;">${m.name}</strong>
-                <span style="font-size:0.8rem; font-weight:800; color:${st.max ? col : "var(--muted)"};">${st.max ? `${st.raw}/${st.max} (${pct}%)` : "Chưa làm"}</span>
+            return `<div class="card-soft" style="margin:0; padding:0.6rem 0.8rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
+                <strong style="font-size:0.82rem;">${m.name}</strong>
+                <span style="font-size:0.79rem; font-weight:800; color:${st.max ? col : "var(--muted)"};">${st.max ? `${st.raw}/${st.max} (${pct}%)` : "Chưa làm"}</span>
               </div>
               <div class="pbar"><div class="pbar-fill" style="width:${pct}%; background:${col};"></div></div>
             </div>`;
@@ -20610,38 +20549,6 @@ window.LOUIS_REMEDIAL_BANK = {
     document.getElementById("detail-modal").classList.add("open");
   };
   window.closeDetailModal = function () { document.getElementById("detail-modal").classList.remove("open"); };
-  window.addManualRecord = function () {
-    const skill = document.getElementById("man-skill")?.value || "listening";
-    const raw = Math.max(0, parseInt(document.getElementById("man-raw")?.value || "0", 10));
-    const max = Math.max(1, parseInt(document.getElementById("man-max")?.value || "25", 10));
-    const title = (document.getElementById("man-title")?.value || "").trim() || `Bài ${skill.toUpperCase()} (nhập tay)`;
-    const eng = window.LOUIS_SCALE_ENGINE;
-    const scale = skill === "reading" ? eng.readingToScale(raw, max)
-                : skill === "listening" ? eng.listeningToScale(raw, max)
-                : skill === "writing" ? eng.writingToScale(raw, max)
-                : eng.speakingToScale(raw, max);
-    if (skill === "writing") {
-      const tot20 = Math.round((raw / max) * 20);
-      appState.writingEssays.push({ id: "wm_" + Date.now(), date: parentDate, ts: Date.now(), testId: 0, partId: "writing_1", topic: title, text: "(Ghi nhận điểm từ bài cũ/giấy)", wordCount: 100, rubric: { content: 4, comm: 4, org: 4, lang: 4 }, total20: tot20, scale });
-    } else if (skill === "speaking") {
-      const tot30 = Math.round((raw / max) * 30);
-      appState.speakingScores["manual_" + Date.now()] = { gv: 4, dm: 4, pr: 4, ic: 4, global: 4, total30: tot30, scale, ts: Date.now() };
-    }
-    logSession({
-      type: (skill === "reading" || skill === "listening") ? "exam_part" : skill,
-      date: parentDate,
-      title,
-      skill,
-      partId: "",
-      raw,
-      max,
-      scale,
-      durationSec: 1200
-    });
-    showToast(`✅ Đã ghi nhận "${title}": ${raw}/${max} (~${scale} Scale)!`, "#059669");
-    renderParentView();
-  };
-
   window.copyZaloReport = function () {
     const sc = computeLiveScores(), logs = appState.dailyLogs.filter(l => l.date === parentDate);
     const mins = Math.round(logs.reduce((s, l) => s + (l.durationSec || 0), 0) / 60);
