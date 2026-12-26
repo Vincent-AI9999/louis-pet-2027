@@ -504,6 +504,14 @@
           <span style="font-size:0.84rem; font-weight:700;">Giao diện Sáng / Tối</span>
           <button class="btn btn-outline btn-sm" id="theme-toggle-btn" onclick="toggleTheme()">🌙 Chế độ Tối</button>
         </div>
+        <div style="padding-top:0.55rem; border-top:1px solid var(--border);">
+          <label style="font-size:0.8rem; font-weight:700; display:block; margin-bottom:0.3rem;">☁️ Link đồng bộ tự động Google Sheets (Web App URL)</label>
+          <div style="display:flex; gap:0.4rem;">
+            <input type="url" id="cloud-sync-url-inp" placeholder="https://script.google.com/macros/s/.../exec" style="flex:1; font-size:0.78rem; padding:0.4rem 0.6rem;">
+            <button class="btn btn-emerald btn-sm" onclick="saveCloudSyncUrl()">Lưu</button>
+          </div>
+          <div id="cloud-sync-modal-status" class="muted" style="font-size:0.74rem; margin-top:0.25rem;">Dán link Google Apps Script để tự đồng bộ giữa mọi thiết bị.</div>
+        </div>
       </div>
     </div>
   </div>
@@ -21669,6 +21677,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   "use strict";
 
   const STORAGE_KEY = "louis_pet_2027_state_v1";
+  const DEFAULT_CLOUD_SYNC_URL = ""; // Gắn link Google Apps Script Web App (/exec) vào đây để mọi máy tự động kết nối!
+  const CLOUD_SYNC_KEY = "louis-pet-2027-sync";
 
   const safeStorage = {
     _mem: {},
@@ -21768,7 +21778,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         speechRate: 1.0,
         examDate: (window.LOUIS_PROFILE && window.LOUIS_PROFILE.target.targetDate) || "2027-03-20",
         examMode: false,
-        hideGuide: false
+        hideGuide: false,
+        cloudSyncUrl: ""
       },
       completedDays: {},
       completedTasks: {},
@@ -21950,9 +21961,221 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     }
   }
 
-  function saveState() {
+  // =========================================================================
+  // GOOGLE SHEETS REAL-TIME CLOUD SYNC ENGINE (Zero-CORS, Conflict-Free Merge)
+  // =========================================================================
+  let cloudPushTimer = null;
+  let cloudBusy = false;
+  let cloudLastSyncAt = 0;
+  let cloudLastError = "";
+
+  function getCloudSyncUrl() {
+    const u = ((appState.settings && appState.settings.cloudSyncUrl) || DEFAULT_CLOUD_SYNC_URL || "").trim();
+    return /^https:\/\/script\.google\.com\/macros\/s\/.+/.test(u) ? u : "";
+  }
+
+  function mergeRemoteIntoLocal(remoteSt) {
+    if (!remoteSt || typeof remoteSt !== "object") return false;
+    const beforeSig = JSON.stringify({
+      d: Object.keys(appState.completedDays || {}).length,
+      r: Object.keys(appState.examPartResults || {}).length,
+      l: (appState.dailyLogs || []).length,
+      t5: Object.keys(appState.tt5Results || {}).length,
+      vt: appState.vocabStudiedTopics || {},
+      p: Object.keys(appState.parentCheckins || {}).length,
+      m: Object.keys(appState.mistakeBank || {}).length,
+      mv: (appState.masteredVocab || []).length,
+      u: appState.updatedAt || 0
+    });
+
+    appState.completedDays = Object.assign({}, appState.completedDays || {}, remoteSt.completedDays || {});
+    appState.completedTasks = Object.assign({}, appState.completedTasks || {}, remoteSt.completedTasks || {});
+    appState.remedialDone = Object.assign({}, appState.remedialDone || {}, remoteSt.remedialDone || {});
+
+    Object.keys(remoteSt.examPartResults || {}).forEach(k => {
+      const a = appState.examPartResults[k], b = remoteSt.examPartResults[k];
+      if (!a || (b.lastAt || 0) >= (a.lastAt || 0)) {
+        appState.examPartResults[k] = Object.assign({}, b, {
+          bestRaw: a ? Math.max(a.bestRaw || 0, b.bestRaw || 0) : (b.bestRaw || 0),
+          attempts: a ? Math.max(a.attempts || 0, b.attempts || 0) : (b.attempts || 1)
+        });
+      }
+    });
+
+    if (!appState.tt5Results) appState.tt5Results = {};
+    Object.keys(remoteSt.tt5Results || {}).forEach(k => {
+      const a = appState.tt5Results[k], b = remoteSt.tt5Results[k];
+      if (!a) appState.tt5Results[k] = b;
+      else appState.tt5Results[k] = { raw: Math.max(a.raw || 0, b.raw || 0), max: b.max || a.max, passed: !!(a.passed || b.passed), lastAt: Math.max(a.lastAt || 0, b.lastAt || 0) };
+    });
+
+    if (!appState.vocabStudiedTopics) appState.vocabStudiedTopics = {};
+    Object.keys(remoteSt.vocabStudiedTopics || {}).forEach(k => {
+      const a = appState.vocabStudiedTopics[k], b = remoteSt.vocabStudiedTopics[k];
+      if (!a || typeof a !== "object") appState.vocabStudiedTopics[k] = b;
+      else if (b && typeof b === "object") {
+        appState.vocabStudiedTopics[k] = {
+          passed: !!(a.passed || b.passed),
+          raw: Math.max(a.raw || 0, b.raw || 0),
+          lastRaw: (b.passedAt || b.lastFailedAt || 0) >= (a.passedAt || a.lastFailedAt || 0) ? (b.lastRaw || 0) : (a.lastRaw || 0),
+          max: b.max || a.max || 10,
+          pct: Math.max(a.pct || 0, b.pct || 0),
+          attempts: Math.max(a.attempts || 0, b.attempts || 0),
+          passedAt: Math.max(a.passedAt || 0, b.passedAt || 0) || undefined
+        };
+      }
+    });
+
+    Object.keys(remoteSt.speakingScores || {}).forEach(k => {
+      const a = appState.speakingScores[k], b = remoteSt.speakingScores[k];
+      if (!a || (b.ts || 0) >= (a.ts || 0)) appState.speakingScores[k] = b;
+    });
+
+    Object.keys(remoteSt.parentCheckins || {}).forEach(k => {
+      const a = appState.parentCheckins[k], b = remoteSt.parentCheckins[k];
+      if (!a || (b.signedAt || 0) >= (a.signedAt || 0)) appState.parentCheckins[k] = b;
+    });
+
+    Object.keys(remoteSt.mistakeBank || {}).forEach(k => {
+      const a = appState.mistakeBank[k], b = remoteSt.mistakeBank[k];
+      if (!a) appState.mistakeBank[k] = b;
+      else {
+        const aTs = Math.max(a.lastWrongAt || 0, a.masteredAt || 0);
+        const bTs = Math.max(b.lastWrongAt || 0, b.masteredAt || 0);
+        appState.mistakeBank[k] = Object.assign({}, bTs >= aTs ? b : a, {
+          wrongCount: Math.max(a.wrongCount || 1, b.wrongCount || 1),
+          reason: b.reason || a.reason || "",
+          explanation: b.explanation || a.explanation || ""
+        });
+      }
+    });
+
+    const essayMap = {};
+    (appState.writingEssays || []).concat(remoteSt.writingEssays || []).forEach(e => { if (e && e.id) essayMap[e.id] = e; });
+    appState.writingEssays = Object.values(essayMap).sort((a, b) => (a.ts || 0) - (b.ts || 0)).slice(-40);
+
+    const logMap = {};
+    (appState.dailyLogs || []).concat(remoteSt.dailyLogs || []).forEach(l => { if (l && l.id) logMap[l.id] = l; });
+    appState.dailyLogs = Object.values(logMap).sort((a, b) => (a.ts || 0) - (b.ts || 0)).slice(-300);
+
+    if ((remoteSt.updatedAt || 0) > (appState.updatedAt || 0)) {
+      if (Array.isArray(remoteSt.masteredVocab)) appState.masteredVocab = remoteSt.masteredVocab;
+      if (Array.isArray(remoteSt.vocabWeakWords)) appState.vocabWeakWords = remoteSt.vocabWeakWords;
+      appState.updatedAt = remoteSt.updatedAt;
+    }
+    const cvMap = {};
+    (appState.customVocab || []).concat(remoteSt.customVocab || []).forEach(c => { if (c && c.word) cvMap[c.word] = c; });
+    appState.customVocab = Object.values(cvMap);
+
+    const afterSig = JSON.stringify({
+      d: Object.keys(appState.completedDays || {}).length,
+      r: Object.keys(appState.examPartResults || {}).length,
+      l: (appState.dailyLogs || []).length,
+      t5: Object.keys(appState.tt5Results || {}).length,
+      vt: appState.vocabStudiedTopics || {},
+      p: Object.keys(appState.parentCheckins || {}).length,
+      m: Object.keys(appState.mistakeBank || {}).length,
+      mv: (appState.masteredVocab || []).length,
+      u: appState.updatedAt || 0
+    });
+    return beforeSig !== afterSig;
+  }
+
+  function refreshActiveNonFocusView() {
+    refreshHeader();
+    if (focusMode) return;
+    if (currentTab === "parent") { if (!parentDateUserPicked) parentDate = getTodayStr(); renderParentView(); }
+    else if (currentTab === "today") renderTodayView();
+    else if (currentTab === "mistakes") renderMistakesView();
+    else if (currentTab === "practice" && !(vocabMode === "quiz" && activeVQ && !activeVQ.graded)) renderPracticeView();
+  }
+
+  function pushCloudState() {
+    const url = getCloudSyncUrl();
+    if (!url || typeof fetch !== "function") return Promise.resolve(false);
+    cloudBusy = true;
+    const payload = { key: CLOUD_SYNC_KEY, state: appState, scores: computeLiveScores() };
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    })
+      .then(r => r.json())
+      .then(data => {
+        cloudBusy = false;
+        if (data && data.ok) {
+          cloudLastSyncAt = Date.now();
+          cloudLastError = "";
+          if (data.state && mergeRemoteIntoLocal(data.state)) {
+            saveState(true);
+            refreshActiveNonFocusView();
+          } else {
+            const stEl = document.getElementById("parent-cloud-pill");
+            if (stEl) stEl.textContent = `☁️ Google Sheets: Đã đồng bộ lúc ${formatTimeShort(cloudLastSyncAt)}`;
+          }
+          return true;
+        }
+        cloudLastError = (data && data.error) || "Lỗi phản hồi";
+        return false;
+      })
+      .catch(err => {
+        cloudBusy = false;
+        cloudLastError = String(err && err.message || err);
+        return false;
+      });
+  }
+
+  function scheduleCloudPush() {
+    if (!getCloudSyncUrl()) return;
+    clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(() => { pushCloudState(); }, 650);
+  }
+
+  function pullCloudState(isManual) {
+    const url = getCloudSyncUrl();
+    if (!url || typeof fetch !== "function" || cloudBusy) return Promise.resolve(false);
+    cloudBusy = true;
+    const sep = url.includes("?") ? "&" : "?";
+    return fetch(`${url}${sep}key=${encodeURIComponent(CLOUD_SYNC_KEY)}&t=${Date.now()}`)
+      .then(r => r.json())
+      .then(data => {
+        cloudBusy = false;
+        if (data && data.ok) {
+          cloudLastSyncAt = Date.now();
+          cloudLastError = "";
+          const localLogsCount = (appState.dailyLogs || []).length;
+          const remoteLogsCount = (data.state && data.state.dailyLogs) ? data.state.dailyLogs.length : 0;
+          const changed = data.state ? mergeRemoteIntoLocal(data.state) : false;
+          if (changed) {
+            saveState(true);
+            refreshActiveNonFocusView();
+            showToast("☁️ Đã tự động tải kết quả học mới nhất của Louis!", "#059669");
+          } else if (isManual) {
+            refreshActiveNonFocusView();
+            showToast("☁️ Dữ liệu đã là bản mới nhất trên Google Sheets!", "#2563eb");
+          }
+          if (localLogsCount > remoteLogsCount || (!data.state && localLogsCount > 0)) {
+            scheduleCloudPush();
+          }
+          return true;
+        }
+        cloudLastError = (data && data.error) || "Không đọc được Cloud";
+        if (isManual) showToast("⚠️ Không kết nối được Google Sheets — kiểm tra lại link!", "#dc2626");
+        return false;
+      })
+      .catch(err => {
+        cloudBusy = false;
+        cloudLastError = String(err && err.message || err);
+        if (isManual) showToast("⚠️ Lỗi mạng khi đồng bộ Google Sheets!", "#dc2626");
+        return false;
+      });
+  }
+
+  function saveState(skipCloudPush) {
+    if (!skipCloudPush) appState.updatedAt = Date.now();
     safeStorage.set(STORAGE_KEY, JSON.stringify(appState));
     refreshHeader();
+    if (!skipCloudPush) scheduleCloudPush();
   }
 
   // =========================================================================
@@ -22367,7 +22590,35 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   window.openSettingsModal = function () {
     const chk = document.getElementById("exam-mode-chk");
     if (chk) chk.checked = !!appState.settings.examMode;
+    const urlInp = document.getElementById("cloud-sync-url-inp");
+    if (urlInp) urlInp.value = getCloudSyncUrl();
+    const stEl = document.getElementById("cloud-sync-modal-status");
+    if (stEl) {
+      const cur = getCloudSyncUrl();
+      stEl.textContent = cur
+        ? (cloudLastSyncAt ? `✅ Đã kết nối · Đồng bộ gần nhất lúc ${formatTimeShort(cloudLastSyncAt)}` : "✅ Đã lưu link — đang sẵn sàng đồng bộ tự động.")
+        : "Chưa gắn link. Dán link Web App Google Sheets (/exec) vào ô trên rồi bấm Lưu.";
+    }
     document.getElementById("settings-modal").classList.add("open");
+  };
+  window.saveCloudSyncUrl = function () {
+    const val = (document.getElementById("cloud-sync-url-inp")?.value || "").trim();
+    if (val && !/^https:\/\/script\.google\.com\/macros\/s\/.+/.test(val)) {
+      showToast("⚠️ Link phải có dạng https://script.google.com/macros/s/.../exec nhé!", "#dc2626");
+      return;
+    }
+    appState.settings.cloudSyncUrl = val;
+    saveState(true);
+    if (val) {
+      showToast("☁️ Đang kết nối Google Sheets...", "#2563eb");
+      pullCloudState(true).then(ok => {
+        if (ok) pushCloudState();
+      });
+    } else {
+      showToast("Đã gỡ link đồng bộ Google Sheets.");
+    }
+    closeSettingsModal();
+    if (currentTab === "parent") renderParentView();
   };
   window.closeSettingsModal = function () { document.getElementById("settings-modal").classList.remove("open"); };
   window.updateRateDisplay = function (v) {
@@ -24726,6 +24977,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           </div>
           <div style="display:flex; gap:0.4rem; flex-wrap:wrap;" class="no-print">
             <button class="btn btn-outline btn-sm" onclick="refreshParentNow()">🔄 Làm mới</button>
+            ${getCloudSyncUrl()
+              ? `<span id="parent-cloud-pill" class="badge badge-emerald" style="align-self:center;">☁️ Google Sheets${cloudLastSyncAt ? ` · ${formatTimeShort(cloudLastSyncAt)}` : ": Đã bật"}</span>`
+              : `<button class="btn btn-outline btn-sm" onclick="openSettingsModal()">☁️ Gắn Google Sheets</button>`}
             <button class="btn btn-sm" onclick="copyZaloReport(false)">📋 Copy gửi Zalo</button>
             <button class="btn btn-outline btn-sm" onclick="window.print()">🖨️ In</button>
             <button class="btn btn-outline btn-sm" onclick="exportBackup()">💾 Xuất Backup</button>
@@ -24829,7 +25083,11 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (!parentDateUserPicked) parentDate = getTodayStr();
     refreshHeader();
     renderParentView();
-    showToast("🔄 Đã cập nhật dữ liệu mới nhất trên máy này!", "#2563eb");
+    if (getCloudSyncUrl()) {
+      pullCloudState(true);
+    } else {
+      showToast("🔄 Đã cập nhật dữ liệu mới nhất trên máy này!", "#2563eb");
+    }
   };
   window.setExamDate = function (iso) { if (iso) { appState.settings.examDate = iso; saveState(); renderParentView(); } };
   window.signParent = function () {
@@ -24957,8 +25215,19 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         refreshHeader();
         if (currentTab === "parent") { if (!parentDateUserPicked) parentDate = getTodayStr(); renderParentView(); }
         else if (currentTab === "today") renderTodayView();
+        if (getCloudSyncUrl()) pullCloudState(false);
       }
     });
+
+    // Initial Google Sheets Cloud Sync + gentle 15s background polling
+    if (getCloudSyncUrl()) {
+      pullCloudState(false);
+    }
+    setInterval(function () {
+      if (document.visibilityState === "visible" && !focusMode && getCloudSyncUrl()) {
+        pullCloudState(false);
+      }
+    }, 15000);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
