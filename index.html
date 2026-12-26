@@ -21772,7 +21772,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       },
       completedDays: {},
       completedTasks: {},
-      vocabStudiedTopics: {},
+      vocabStudiedTopics: {}, // { "0": { passed: true, raw: 9, max: 10, pct: 90, attempts: 1, passedAt } }
+      vocabWeakWords: [],
       examPartResults: {},
       writingEssays: [],
       speakingScores: {},
@@ -21835,6 +21836,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       d: Object.keys(appState.completedDays || {}),
       ct: appState.completedTasks || {},
       vt: appState.vocabStudiedTopics || {},
+      vw: (appState.vocabWeakWords || []).slice(0, 40),
+      mv: (appState.masteredVocab || []).slice(-80),
       r: appState.examPartResults || {},
       s: appState.speakingScores || {},
       p: appState.parentCheckins || {},
@@ -21852,6 +21855,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         id: x.id, dt: x.date, ts: x.ts, ty: x.type, ti: (x.title || "").slice(0, 80),
         sk: x.skill, pid: x.partId || "", rw: x.raw, mx: x.max, sc: x.scale, dur: x.durationSec,
         wq: (x.wrongItems || []).map(w => w.questionId).filter(Boolean),
+        vw: x.type === "vocab_quiz" && x.wrongItems && x.wrongItems.length
+          ? x.wrongItems.slice(0, 10).map(w => [String(w.prompt || "").slice(0, 70), String(w.userAnswer || "").slice(0, 50), String(w.correctAnswer || "").slice(0, 50)])
+          : undefined,
         wc: x.wrongItems ? x.wrongItems.length : 0,
         es: x.essayText ? x.essayText.slice(0, 800) : ""
       }))
@@ -21875,6 +21881,16 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       Object.assign(appState.completedTasks, payload.ct || {});
       if (!appState.vocabStudiedTopics) appState.vocabStudiedTopics = {};
       Object.assign(appState.vocabStudiedTopics, payload.vt || {});
+      if (Array.isArray(payload.vw)) {
+        const ws = new Set(appState.vocabWeakWords || []);
+        payload.vw.forEach(w => ws.add(w));
+        appState.vocabWeakWords = Array.from(ws);
+      }
+      if (Array.isArray(payload.mv)) {
+        const ms = new Set(appState.masteredVocab || []);
+        payload.mv.forEach(w => ms.add(w));
+        appState.masteredVocab = Array.from(ms);
+      }
       // Merge exam part results
       Object.assign(appState.examPartResults, payload.r || {});
       Object.assign(appState.speakingScores, payload.s || {});
@@ -21904,9 +21920,12 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       (payload.l || []).forEach(x => {
         if (x.dt && x.dt > latestSyncedDate) latestSyncedDate = x.dt;
         if (!existingIds.has(x.id)) {
-          const rebuiltWrong = Array.isArray(x.wq)
+          let rebuiltWrong = Array.isArray(x.wq)
             ? x.wq.map(qid => appState.mistakeBank[qid]).filter(Boolean)
             : [];
+          if (!rebuiltWrong.length && Array.isArray(x.vw)) {
+            rebuiltWrong = x.vw.map(a => ({ prompt: a[0], userAnswer: a[1], correctAnswer: a[2], explanation: "Từ vựng Louis chưa thuộc trong bài kiểm tra." }));
+          }
           appState.dailyLogs.push({
             id: x.id, date: x.dt, ts: x.ts, type: x.ty, title: x.ti,
             skill: x.sk, partId: x.pid, raw: x.rw, max: x.mx, scale: x.sc,
@@ -22323,6 +22342,10 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   window.switchTab = function (tabId) {
     window.stopAllAudio();
     clearExerciseTimers();
+    if (tabId !== "practice" && vocabMode === "quiz" && activeVQ && !activeVQ.graded) {
+      activeVQ = null;
+      vocabMode = "flashcard";
+    }
     currentTab = tabId;
     document.querySelectorAll(".tab-btn, .parent-btn").forEach(b => b.classList.remove("active"));
     const btn = document.getElementById(`tab-btn-${tabId}`);
@@ -22390,7 +22413,16 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     return 60;
   }
 
+  function isVocabTopicPassed(topicIdx) {
+    const key = String(topicIdx !== undefined && topicIdx >= 0 ? topicIdx : 0);
+    const rec = appState.vocabStudiedTopics && appState.vocabStudiedTopics[key];
+    return !!(rec && typeof rec === "object" && rec.passed === true);
+  }
+
   function isTaskDone(task, dayNum, taskIdx) {
+    if (task.type === "vocab_study" || task.type === "vocab_quiz") {
+      return isVocabTopicPassed(task.topicIdx !== undefined ? task.topicIdx : 0);
+    }
     if (dayNum !== undefined && taskIdx !== undefined && appState.completedTasks && appState.completedTasks[taskKey(dayNum, taskIdx)]) {
       return true;
     }
@@ -22407,12 +22439,6 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       return appState.dailyLogs.some(l => l.type === "remedial" && l.remedialFormat === task.format);
     }
     if (task.type === "mistake_lab") return getPendingMistakes().length === 0 && appState.dailyLogs.some(l => l.type === "remedial");
-    if (task.type === "vocab_study") return !!(appState.vocabStudiedTopics && appState.vocabStudiedTopics[String(task.topicIdx || 0)]);
-    if (task.type === "vocab_quiz") {
-      const vk = `vquiz_${task.topicIdx !== undefined ? task.topicIdx : "all"}`;
-      if (appState.completedTasks && appState.completedTasks[vk]) return true;
-      return appState.dailyLogs.some(l => l.date === getTodayStr() && l.type === "vocab_quiz");
-    }
     return false;
   }
 
@@ -22506,13 +22532,24 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         <div>
           ${dayObj.tasks.map((t, idx) => {
             const done = isTaskDone(t, dayObj.day, idx);
+            let subHint = done ? "Đã ghi nhận xong — bấm nếu muốn xem/làm lại" : "Bấm để bắt đầu làm bài ngay";
+            if (t.type === "vocab_study" || t.type === "vocab_quiz") {
+              const vRec = appState.vocabStudiedTopics && appState.vocabStudiedTopics[String(t.topicIdx || 0)];
+              if (done && vRec && typeof vRec === "object") {
+                subHint = `🏆 Đã kiểm tra thuộc từ đạt ${vRec.raw}/${vRec.max} (${vRec.pct}%) — bấm để ôn thêm`;
+              } else if (vRec && typeof vRec === "object" && vRec.attempts) {
+                subHint = `🔒 Lần gần nhất ${vRec.lastRaw || 0}/${vRec.max || 10} — Cần đạt ≥8/10 (Trắc nghiệm + Gõ từ) mới được đóng phần học!`;
+              } else {
+                subHint = "🔒 Phải vượt bài Kiểm tra Thuộc từ (≥8/10: Chọn nghĩa + Tự gõ từ) mới được tính xong!";
+              }
+            }
             return `
               <div class="mission-step ${done ? "done" : ""}" onclick="launchDayTask(${dayObj.day}, ${idx})">
                 <div style="display:flex; align-items:center; gap:0.75rem;">
                   <div class="mission-step-num">${done ? "✓" : idx + 1}</div>
                   <div>
                     <div style="font-weight:800; font-size:0.93rem;">${escHtml(t.label)}</div>
-                    <div class="muted" style="font-size:0.77rem;">${done ? "Đã ghi nhận xong — bấm nếu muốn xem/làm lại" : "Bấm để bắt đầu làm bài ngay"}</div>
+                    <div class="muted" style="font-size:0.77rem;">${subHint}</div>
                   </div>
                 </div>
                 <span class="btn btn-sm ${done ? "btn-emerald" : ""}">${done ? "Xem lại" : "Làm ngay ▶"}</span>
@@ -22600,6 +22637,12 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       delete appState.completedDays[k];
       showToast(`Đã bỏ đánh dấu Ngày ${dayNum}.`);
     } else {
+      const dayObj = (window.LOUIS_STUDY_PLAN || []).find(d => d.day === dayNum);
+      const lockedVocab = dayObj && (dayObj.tasks || []).find(t => (t.type === "vocab_study" || t.type === "vocab_quiz") && !isVocabTopicPassed(t.topicIdx || 0));
+      if (lockedVocab) {
+        showToast(`🔒 Chưa thể chốt xong Ngày ${dayNum}! Louis cần vượt bài Kiểm tra Thuộc từ (≥8/10) trước nhé!`, "#dc2626");
+        return;
+      }
       appState.completedDays[k] = { at: Date.now(), date: getTodayStr() };
       triggerConfetti();
       showToast(`🎉 Giỏi lắm Louis! Đã hoàn thành Ngày ${dayNum}!`, "#059669");
@@ -22626,9 +22669,11 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     } else if (t.type === "mistake_lab") {
       switchTab("mistakes");
     } else if (t.type === "vocab_study") {
-      practiceSubTab = "vocab"; vocabMode = "flashcard"; vocabTopicIdx = t.topicIdx || 0;
+      vocabWeakOnly = false;
+      practiceSubTab = "vocab"; vocabMode = "flashcard"; vocabTopicIdx = t.topicIdx || 0; flashIdx = 0; flashFlipped = false;
       switchTab("practice");
     } else if (t.type === "vocab_quiz") {
+      vocabWeakOnly = false;
       practiceSubTab = "vocab"; vocabTopicIdx = t.topicIdx || 0;
       switchTab("practice"); startVocabQuiz();
     } else if (t.type === "strategy_view") {
@@ -24176,37 +24221,39 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   };
 
   // =========================================================================
-  // VOCABULARY (505 words + Flashcard + Quick Quiz)
+  // VOCABULARY (505 words + Flashcard + Mandatory >=80% Mastery Gate!)
   // =========================================================================
-  let parsedVocab = [], vocabTopics = [], vocabTopicIdx = -1, vocabMode = "flashcard", vocabSearch = "", flashIdx = 0, flashFlipped = false, activeVQ = null, vocabFlipCounter = {};
+  let parsedVocab = [], vocabTopics = [], vocabTopicIdx = -1, vocabMode = "flashcard", vocabSearch = "", flashIdx = 0, flashFlipped = false, activeVQ = null, vocabWeakOnly = false;
+  let vocabSessionSeen = {}; // { topicKey: Set(word) }
 
-  function recordVocabTopicStudied(topicIdx, explicitClick) {
-    const key = String(topicIdx >= 0 ? topicIdx : 0);
-    if (!appState.vocabStudiedTopics) appState.vocabStudiedTopics = {};
-    const alreadyDone = !!appState.vocabStudiedTopics[key];
-    appState.vocabStudiedTopics[key] = Date.now();
-    const topicLabel = (topicIdx >= 0 && vocabTopics[topicIdx]) ? vocabTopics[topicIdx] : "Từ vựng PET B1";
-    const today = getTodayStr();
-    const alreadyLoggedToday = appState.dailyLogs.some(l => l.date === today && l.type === "vocab_study" && l.partId === `vocab_${key}`);
-    if (!alreadyLoggedToday) {
-      logSession({
-        type: "vocab_study",
-        title: `Ôn từ vựng — ${topicLabel}`,
-        partId: `vocab_${key}`,
-        skill: "vocab",
-        raw: 1, max: 1, scale: null,
-        durationSec: 300
-      });
-    }
-    markTaskAndCheckDay(null, "vocab_study");
-    if (explicitClick || !alreadyDone) {
-      showToast(`✅ Đã ghi nhận hoàn thành ôn ${topicLabel}!`, "#059669");
-    }
+  function cleanVocabWord(rawWord) {
+    return String(rawWord || "").replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function normVocabSpell(str) {
+    return String(str || "").toLowerCase().trim().replace(/[-–—]/g, " ").replace(/[^a-z0-9\s']/g, "").replace(/\s+/g, " ");
+  }
+
+  function buildSpellingHint(cleanWord) {
+    return cleanWord.split(" ").map(part => {
+      if (part.length <= 2) return part[0] + "_";
+      return `${part[0]} ${"_ ".repeat(Math.max(1, part.length - 2))}${part[part.length - 1]}`;
+    }).join("   ");
+  }
+
+  function getVocabSeenCount(topicKey) {
+    return vocabSessionSeen[topicKey] ? vocabSessionSeen[topicKey].size : 0;
+  }
+
+  function markVocabWordSeen(word) {
+    const k = String(vocabTopicIdx >= 0 ? vocabTopicIdx : 0);
+    if (!vocabSessionSeen[k]) vocabSessionSeen[k] = new Set();
+    vocabSessionSeen[k].add(word);
   }
 
   function parseVocabGuide() {
     const md = (window.LOUIS_VOCAB_MD || "").replace(/\r\n/g, "\n");
-    const out = [], topics = [];
+    const out = [], topics = [], seenInTopic = new Set();
     md.split(/^## /gm).forEach(sec => {
       const lines = sec.split("\n"), head = (lines[0] || "").trim();
       if (!head || /TÀI LIỆU|MỤC LỤC|HƯỚNG DẪN/i.test(head)) return;
@@ -24217,6 +24264,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         const cols = t.split("|").slice(1, -1).map(c => c.trim());
         if (cols.length >= 5) {
           const word = cols[0].replace(/\*\*/g, "").trim();
+          const dedupKey = `${head}::${cleanVocabWord(word).toLowerCase()}`;
+          if (seenInTopic.has(dedupKey)) return;
+          seenInTopic.add(dedupKey);
           const ipa = cols[1].replace(/\*/g, "").trim();
           let ex = cols[4], trans = "";
           const m = ex.match(/^(.*?)\s*<br>\s*\*\((.*?)\)\*\s*$/) || ex.match(/^(.*?)\s*<br>\s*\(\*(.*?)\*\)\s*$/) || ex.match(/^(.*?)\s*<br>\s*\((.*?)\)\s*$/) || ex.match(/^(.*?)\s*\((.*?)\)\s*$/);
@@ -24229,29 +24279,123 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     parsedVocab = out; vocabTopics = topics;
   }
 
-  function getFilteredVocab() {
+  function getFilteredVocab(ignoreWeakFilter) {
+    const weakSet = new Set(appState.vocabWeakWords || []);
     return parsedVocab.concat(appState.customVocab || []).filter(v => {
       if (vocabTopicIdx >= 0 && vocabTopics[vocabTopicIdx] && v.topic !== vocabTopics[vocabTopicIdx]) return false;
+      if (!ignoreWeakFilter && vocabWeakOnly && !weakSet.has(v.word)) return false;
       if (vocabSearch) { const q = vocabSearch.toLowerCase(); return v.word.toLowerCase().includes(q) || v.meaning.toLowerCase().includes(q); }
       return true;
     });
   }
 
   function renderVocabArea(el) {
-    const list = getFilteredVocab();
+    const topicKey = String(vocabTopicIdx >= 0 ? vocabTopicIdx : 0);
+    const topicLabel = vocabTopicIdx >= 0 && vocabTopics[vocabTopicIdx] ? vocabTopics[vocabTopicIdx] : "Tất cả 8 Chủ đề";
+    const topicRec = appState.vocabStudiedTopics && appState.vocabStudiedTopics[topicKey];
+    const isPassed = !!(topicRec && typeof topicRec === "object" && topicRec.passed === true);
+    const allTopicWords = getFilteredVocab(true);
+    const weakSet = new Set(appState.vocabWeakWords || []);
+    const masteredSet = new Set(appState.masteredVocab || []);
+    const topicWeakCount = allTopicWords.filter(v => weakSet.has(v.word)).length;
+    const topicMasteredCount = allTopicWords.filter(v => masteredSet.has(v.word)).length;
+    const seenCount = getVocabSeenCount(topicKey);
+    const list = getFilteredVocab(false);
+
+    // Anti-cheat Focus Mode during active ungraded Mastery Quiz: hide flashcards/list so Louis cannot peek!
+    if (vocabMode === "quiz" && activeVQ) {
+      const passNeed = activeVQ.passThreshold;
+      el.innerHTML = `
+        <div class="card" style="border-left:5px solid ${activeVQ.passed ? "var(--emerald)" : "var(--rose)"};">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; margin-bottom:0.75rem;">
+            <div>
+              <h3 style="margin:0; color:${activeVQ.passed ? "var(--emerald)" : "var(--rose)"};">
+                ${activeVQ.passed ? "🏆 ĐÃ VƯỢT ẢI THUỘC TỪ" : "🔒 CỔNG KIỂM TRA THUỘC TỪ"} — ${escHtml(activeVQ.topicLabel)}
+              </h3>
+              <div class="muted" style="font-size:0.8rem;">
+                Gồm <strong>6 câu Chọn nghĩa</strong> + <strong>4 câu Tự gõ chính tả tiếng Anh</strong> · Phải đạt <strong>≥ ${passNeed}/${activeVQ.qs.length} (80%)</strong> mới được đóng phần học!
+              </div>
+            </div>
+            ${activeVQ.passed
+              ? `<button class="btn btn-emerald btn-sm" onclick="closeVocabMastered()">✅ Đóng phần học &amp; Quay lại</button>`
+              : `<button class="btn btn-outline btn-sm" onclick="abortVocabQuiz()">↩ Quay lại ôn thẻ (Chưa tính xong)</button>`}
+          </div>
+
+          ${!activeVQ.graded ? `<div class="callout callout-amber" style="margin-top:0;">🔒 <strong>Chế độ Kiểm tra thật:</strong> Danh sách từ vựng đã tạm ẩn để đảm bảo Louis thuộc thật. Khi nộp đạt ≥ ${passNeed}/${activeVQ.qs.length}, phần học sẽ tự động mở khóa hoàn thành!</div>` : ""}
+
+          ${activeVQ.qs.map((q, i) => `
+            <div class="q-box" id="vq-box-${i}">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.45rem;">
+                <span class="badge ${q.qType === "spell" ? "badge-rose" : "badge-merit"}">
+                  ${q.qType === "spell" ? `✏️ Câu ${i + 1} · Tự gõ từ tiếng Anh` : `🎯 Câu ${i + 1} · Chọn nghĩa đúng`}
+                </span>
+                <div style="display:flex; gap:0.35rem; align-items:center;">
+                  ${q.isWeak ? `<span class="badge badge-amber">⚠️ Từ hay quên</span>` : ""}
+                  <button class="btn btn-outline btn-sm" type="button" onclick="speakText('${jsStrAttr(q.cleanWord)}','f')">🔊 Nghe đọc</button>
+                </div>
+              </div>
+              ${q.qType === "mcq" ? `
+                <strong style="color:var(--primary); display:block; margin-bottom:0.45rem; font-size:1.02rem;">
+                  "${escHtml(q.word)}" <span class="muted" style="font-weight:600; font-size:0.85rem;">${escHtml(q.ipa)}</span> có nghĩa là gì?
+                </strong>
+                ${q.options.map((o, oi) => `<label class="opt-row" id="vq-l-${i}-${oi}"><input type="radio" name="vq-${i}" value="${oi}"><span>${String.fromCharCode(65 + oi)}. ${escHtml(o)}</span></label>`).join("")}
+              ` : `
+                <div style="margin-bottom:0.45rem;">
+                  <div style="font-weight:800; font-size:1rem; color:var(--primary);">Nghĩa tiếng Việt: "${escHtml(q.meaning)}" <span class="badge badge-pass" style="margin-left:0.3rem;">${escHtml(q.type)}</span></div>
+                  <div class="muted" style="font-size:0.82rem; margin-top:0.2rem;">Gợi ý chữ cái: <code style="font-size:0.9rem; font-weight:800; letter-spacing:0.06em;">${escHtml(q.hint)}</code> (${q.cleanWord.replace(/\s/g, "").length} chữ cái · có thể bấm 🔊 để nghe phát âm)</div>
+                </div>
+                <input type="text" id="vq-in-${i}" class="cloze-input" style="width:260px; text-align:left;" placeholder="Gõ chính xác từ tiếng Anh..." autocomplete="off" spellcheck="false">
+              `}
+              <div class="explain-box" id="vq-e-${i}"></div>
+            </div>
+          `).join("")}
+
+          <button class="btn btn-emerald btn-lg" id="vq-submit-btn" onclick="gradeVQ()">✅ Nộp bài Kiểm tra Thuộc từ</button>
+          <div id="vq-res"></div>
+        </div>`;
+      return;
+    }
+
     el.innerHTML = `
+      <!-- CỔNG KIỂM CHỨNG THUỘC TỪ BẮT BUỘC -->
+      <div class="card" style="border-left:5px solid ${isPassed ? "var(--emerald)" : "var(--rose)"}; padding:1rem 1.2rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.7rem;">
+          <div style="flex:1; min-width:240px;">
+            <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap; margin-bottom:0.25rem;">
+              <strong style="color:${isPassed ? "var(--emerald)" : "var(--rose)"}; font-size:0.98rem;">
+                ${isPassed ? `🏆 ĐÃ THUỘC & MỞ KHÓA (${topicRec.raw}/${topicRec.max} · ${topicRec.pct}%)` : "🔒 CHƯA MỞ KHÓA ĐÓNG PHẦN HỌC TỪ VỰNG"}
+              </strong>
+              <span class="badge badge-pass">Đã kiểm chứng: ${topicMasteredCount}/${allTopicWords.length} từ</span>
+              ${topicWeakCount > 0 ? `<span class="badge badge-rose">⚠️ ${topicWeakCount} từ chưa thuộc</span>` : ""}
+            </div>
+            <div class="muted" style="font-size:0.8rem;">
+              ${isPassed
+                ? `Louis đã vượt bài kiểm tra thuộc từ của <strong>${escHtml(topicLabel)}</strong>. Có thể đóng phần học hoặc làm lại để nhớ lâu hơn!`
+                : `<strong>Bước 1:</strong> Lật ôn thẻ bên dưới (đã xem ${seenCount} thẻ). <strong>Bước 2:</strong> Bấm nút Kiểm tra và đạt <strong>≥ 8/10</strong> (gồm Chọn nghĩa + Tự gõ chính tả) mới được đóng phần học!`}
+            </div>
+          </div>
+          <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+            <button class="btn ${isPassed ? "btn-outline" : "btn-rose"}" onclick="startVocabQuiz()">
+              ${isPassed ? "🔁 Kiểm tra lại (10 câu)" : "🎯 Kiểm tra Thuộc từ (Đạt ≥8/10 để xong)"}
+            </button>
+            ${isPassed
+              ? `<button class="btn btn-emerald" onclick="closeVocabMastered()">✅ Đóng phần học</button>`
+              : `<button class="btn btn-outline btn-sm" onclick="attemptCloseVocabLocked()" title="Phải đạt ≥8/10 bài kiểm tra mới mở khóa">🔒 Đóng phần học</button>`}
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.55rem; margin-bottom:0.75rem;">
           <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-            <button class="btn btn-sm ${vocabMode === "flashcard" ? "" : "btn-outline"}" onclick="setVMode('flashcard')">🃏 Lật thẻ</button>
-            <button class="btn btn-sm ${vocabMode === "list" ? "" : "btn-outline"}" onclick="setVMode('list')">📋 Danh sách</button>
-            <button class="btn btn-emerald btn-sm" onclick="startVocabQuiz()">🎯 Quiz 10 câu</button>
-            <button class="btn btn-outline btn-sm" onclick="markVocabStudiedNow()">${appState.vocabStudiedTopics && appState.vocabStudiedTopics[String(vocabTopicIdx >= 0 ? vocabTopicIdx : 0)] ? "✅ Đã ôn xong" : "✓ Xong chủ đề này"}</button>
+            <button class="btn btn-sm ${vocabMode === "flashcard" && !vocabWeakOnly ? "" : "btn-outline"}" onclick="setVMode('flashcard', false)">🃏 Lật thẻ</button>
+            <button class="btn btn-sm ${vocabMode === "list" && !vocabWeakOnly ? "" : "btn-outline"}" onclick="setVMode('list', false)">📋 Danh sách</button>
+            ${topicWeakCount > 0 ? `<button class="btn btn-sm ${vocabWeakOnly ? "btn-rose" : "btn-outline"}" onclick="setVMode('flashcard', true)">⚠️ Ôn riêng ${topicWeakCount} từ hay quên</button>` : ""}
             <button class="btn btn-outline btn-sm" onclick="openVocabModal()">➕ Thêm từ</button>
           </div>
           <select onchange="setVTopic(parseInt(this.value,10))">
             <option value="-1" ${vocabTopicIdx === -1 ? "selected" : ""}>Tất cả 8 Chủ đề (${parsedVocab.length} từ)</option>
-            ${vocabTopics.map((tp, i) => `<option value="${i}" ${vocabTopicIdx === i ? "selected" : ""}>${escHtml(tp)}</option>`).join("")}
+            ${vocabTopics.map((tp, i) => `<option value="${i}" ${vocabTopicIdx === i ? "selected" : ""}>${isVocabTopicPassed(i) ? "✅ " : "🔒 "}${escHtml(tp)}</option>`).join("")}
           </select>
         </div>
         ${vocabMode === "list" ? `<input type="text" value="${escHtml(vocabSearch)}" placeholder="Tìm từ tiếng Anh hoặc nghĩa..." style="width:100%;" oninput="setVSearch(this.value)">` : ""}
@@ -24259,46 +24403,42 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       <div id="v-inner"></div>`;
 
     const inner = document.getElementById("v-inner");
-    if (vocabMode === "quiz" && activeVQ) {
-      inner.innerHTML = `
-        <div class="card">
-          <h3>🎯 Quiz Từ vựng nhanh (10 câu)</h3>
-          ${activeVQ.qs.map((q, i) => `
-            <div class="q-box">
-              <strong style="color:var(--primary); display:block; margin-bottom:0.4rem;">Câu ${i + 1}: "${escHtml(q.word)}" có nghĩa là gì?</strong>
-              ${q.options.map((o, oi) => `<label class="opt-row" id="vq-l-${i}-${oi}"><input type="radio" name="vq-${i}" value="${oi}"><span>${String.fromCharCode(65 + oi)}. ${escHtml(o)}</span></label>`).join("")}
-            </div>`).join("")}
-          <button class="btn btn-emerald btn-lg" onclick="gradeVQ()">✅ Chấm Quiz</button>
-          <div id="vq-res"></div>
-        </div>`;
-    } else if (vocabMode === "flashcard") {
-      if (!list.length) { inner.innerHTML = `<div class="card">Không có từ nào.</div>`; return; }
+    if (vocabMode === "flashcard") {
+      if (!list.length) { inner.innerHTML = `<div class="card">Không có từ nào trong bộ lọc này.</div>`; return; }
       if (flashIdx >= list.length) flashIdx = 0;
       const v = list[flashIdx];
-      const cw = v.word.replace(/\(.*\)/g, "").trim();
+      const cw = cleanVocabWord(v.word);
+      const isMastered = masteredSet.has(v.word);
+      const isWeak = weakSet.has(v.word);
       inner.innerHTML = `
         <div class="card" style="max-width:580px; margin:0 auto;">
-          <div style="display:flex; justify-content:space-between; font-size:0.82rem; font-weight:700; margin-bottom:0.65rem;">
-            <span>Thẻ ${flashIdx + 1} / ${list.length}</span><span class="badge badge-merit">${escHtml(v.type)}</span>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem; font-size:0.82rem; font-weight:700; margin-bottom:0.65rem;">
+            <span>Thẻ ${flashIdx + 1} / ${list.length}</span>
+            <div style="display:flex; gap:0.35rem; align-items:center;">
+              <span class="badge badge-merit">${escHtml(v.type)}</span>
+              <span class="badge ${isMastered ? "badge-emerald" : isWeak ? "badge-rose" : "badge-amber"}">
+                ${isMastered ? "🏆 Đã kiểm chứng thuộc" : isWeak ? "⚠️ Hay quên — cần nhớ kỹ" : "📖 Chưa kiểm tra"}
+              </span>
+            </div>
           </div>
           <div class="flashcard" onclick="flipFlash()">
             ${!flashFlipped
-              ? `<div style="font-family:var(--font-head); font-size:1.95rem; font-weight:800; color:var(--primary);">${escHtml(v.word)}</div><div class="muted">${escHtml(v.ipa)}</div><div class="muted" style="font-size:0.78rem;">(Chạm vào thẻ để xem nghĩa)</div>`
+              ? `<div style="font-family:var(--font-head); font-size:1.95rem; font-weight:800; color:var(--primary);">${escHtml(v.word)}</div><div class="muted">${escHtml(v.ipa)}</div><div class="muted" style="font-size:0.78rem;">(Chạm vào thẻ để xem nghĩa &amp; ví dụ)</div>`
               : `<div style="font-size:1.4rem; font-weight:800; color:var(--emerald);">${escHtml(v.meaning)}</div><div style="font-style:italic; font-size:0.9rem;">"${escHtml(v.example)}"</div><div class="muted" style="font-size:0.82rem;">${escHtml(v.translation)}</div>`}
           </div>
           <div style="display:flex; justify-content:space-between; gap:0.5rem; margin-top:0.9rem; flex-wrap:wrap;">
             <button class="btn btn-outline btn-sm" onclick="moveFlash(-1)">◀ Trước</button>
-            <button class="btn btn-sm" onclick="speakText('${jsStrAttr(cw)}','f')">🔊 Nghe đọc</button>
-            <button class="btn btn-emerald btn-sm" onclick="toggleMV('${jsStrAttr(v.word)}')">${appState.masteredVocab.includes(v.word) ? "↩ Học lại" : "✅ Đã thuộc"}</button>
+            <button class="btn btn-sm" onclick="speakText('${jsStrAttr(cw)}','f')">🔊 Nghe phát âm</button>
             <button class="btn btn-outline btn-sm" onclick="moveFlash(1)">Tiếp ▶</button>
           </div>
         </div>`;
     } else {
       inner.innerHTML = `<div class="grid-2">${list.slice(0, 60).map(v => {
-        const cw = v.word.replace(/\(.*\)/g, "").trim();
-        return `<div class="card" style="margin:0; padding:0.95rem;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <strong style="color:var(--primary);">${escHtml(v.word)}</strong>
+        const cw = cleanVocabWord(v.word);
+        const isM = masteredSet.has(v.word), isW = weakSet.has(v.word);
+        return `<div class="card" style="margin:0; padding:0.95rem; ${isM ? "border-color:var(--emerald);" : isW ? "border-color:var(--rose);" : ""}">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+            <strong style="color:var(--primary);">${isM ? "🏆 " : isW ? "⚠️ " : ""}${escHtml(v.word)}</strong>
             <button class="btn btn-outline btn-sm" onclick="speakText('${jsStrAttr(cw)}','f')">🔊</button>
           </div>
           <div class="muted" style="font-size:0.78rem;">${escHtml(v.ipa)}</div>
@@ -24308,52 +24448,239 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       }).join("")}</div>`;
     }
   }
-  window.setVMode = function (m) { vocabMode = m; flashFlipped = false; renderPracticeView(); };
-  window.setVTopic = function (i) { vocabTopicIdx = i; flashIdx = 0; flashFlipped = false; renderPracticeView(); };
+  window.setVMode = function (m, weakOnly) {
+    vocabMode = m;
+    vocabWeakOnly = !!weakOnly;
+    flashIdx = 0;
+    flashFlipped = false;
+    renderPracticeView();
+  };
+  window.setVTopic = function (i) { vocabTopicIdx = i; vocabWeakOnly = false; flashIdx = 0; flashFlipped = false; renderPracticeView(); };
   window.setVSearch = function (q) { vocabSearch = q; renderPracticeView(); };
   window.flipFlash = function () {
     flashFlipped = !flashFlipped;
     if (flashFlipped) {
-      const k = String(vocabTopicIdx >= 0 ? vocabTopicIdx : 0);
-      vocabFlipCounter[k] = (vocabFlipCounter[k] || 0) + 1;
-      if (vocabFlipCounter[k] >= 3) recordVocabTopicStudied(vocabTopicIdx, false);
+      const list = getFilteredVocab(false);
+      if (list[flashIdx]) markVocabWordSeen(list[flashIdx].word);
     }
     renderPracticeView();
   };
-  window.moveFlash = function (d) { const n = getFilteredVocab().length || 1; flashIdx = (flashIdx + d + n) % n; flashFlipped = false; renderPracticeView(); };
-  window.toggleMV = function (w) {
-    const i = appState.masteredVocab.indexOf(w);
-    if (i >= 0) appState.masteredVocab.splice(i, 1);
-    else { appState.masteredVocab.push(w); recordVocabTopicStudied(vocabTopicIdx, false); }
-    saveState(); renderPracticeView();
+  window.moveFlash = function (d) { const n = getFilteredVocab(false).length || 1; flashIdx = (flashIdx + d + n) % n; flashFlipped = false; renderPracticeView(); };
+  window.attemptCloseVocabLocked = function () {
+    showToast("🔒 Chưa thể đóng phần học! Louis phải làm Bài Kiểm Tra Thuộc Từ đạt ≥ 8/10 (80%) trước nhé!", "#dc2626");
   };
-  window.markVocabStudiedNow = function () {
-    recordVocabTopicStudied(vocabTopicIdx, true);
+  window.closeVocabMastered = function () {
+    activeVQ = null;
+    vocabMode = "flashcard";
+    switchTab("today");
+  };
+  window.abortVocabQuiz = function () {
+    activeVQ = null;
+    vocabMode = "flashcard";
+    showToast("↩ Đã quay lại ôn thẻ — bài kiểm tra chưa hoàn thành nên phần học vẫn đang khóa 🔒", "#d97706");
     renderPracticeView();
   };
   window.startVocabQuiz = function () {
-    const pool = getFilteredVocab();
-    if (pool.length < 4) return;
-    const picked = shuffleArr(pool).slice(0, 10);
-    activeVQ = { startedAt: Date.now(), qs: picked.map(it => {
-      const opts = shuffleArr([it].concat(shuffleArr(parsedVocab.filter(x => x.word !== it.word)).slice(0, 3)));
-      return { word: it.word, options: opts.map(o => o.meaning), correct: opts.findIndex(o => o.word === it.word) };
-    })};
-    vocabMode = "quiz"; renderPracticeView();
-  };
-  window.gradeVQ = function () {
-    let raw = 0;
-    activeVQ.qs.forEach((q, i) => {
-      const s = document.querySelector(`input[name="vq-${i}"]:checked`), v = s ? parseInt(s.value, 10) : -1;
-      q.options.forEach((_, oi) => { const l = document.getElementById(`vq-l-${i}-${oi}`); if (l) { l.classList.remove("opt-correct","opt-wrong"); if (oi === q.correct) l.classList.add("opt-correct"); else if (oi === v) l.classList.add("opt-wrong"); } });
-      if (v === q.correct) raw++;
+    const pool = getFilteredVocab(true);
+    if (pool.length < 4) { showToast("Chủ đề cần ít nhất 4 từ để kiểm tra!", "#d97706"); return; }
+    const topicKey = String(vocabTopicIdx >= 0 ? vocabTopicIdx : 0);
+    const topicLabel = vocabTopicIdx >= 0 && vocabTopics[vocabTopicIdx] ? vocabTopics[vocabTopicIdx] : "Tất cả 8 Chủ đề";
+    const weakSet = new Set(appState.vocabWeakWords || []);
+    const masteredSet = new Set(appState.masteredVocab || []);
+    const seenSet = vocabSessionSeen[topicKey] || new Set();
+
+    // Priority order: 1) Weak/previously missed words -> 2) Unmastered words Louis just flipped -> 3) Other unmastered words -> 4) Rest
+    const weakPool = shuffleArr(pool.filter(w => weakSet.has(w.word)));
+    const seenUnmastered = shuffleArr(pool.filter(w => !weakSet.has(w.word) && !masteredSet.has(w.word) && seenSet.has(w.word)));
+    const otherUnmastered = shuffleArr(pool.filter(w => !weakSet.has(w.word) && !masteredSet.has(w.word) && !seenSet.has(w.word)));
+    const restPool = shuffleArr(pool.filter(w => !weakSet.has(w.word) && masteredSet.has(w.word)));
+
+    const total = Math.min(10, pool.length);
+    const picked = [];
+    const pickedClean = new Set();
+    [].concat(weakPool, seenUnmastered, otherUnmastered, restPool).forEach(it => {
+      if (picked.length >= total) return;
+      const ck = cleanVocabWord(it.word).toLowerCase();
+      if (!pickedClean.has(ck)) { pickedClean.add(ck); picked.push(it); }
     });
-    logSession({ type: "vocab_quiz", title: "Quiz Từ vựng B1 (10 câu)", skill: "vocab", topicIdx: vocabTopicIdx >= 0 ? vocabTopicIdx : undefined, raw, max: activeVQ.qs.length, scale: null, durationSec: Math.max(20, Math.round((Date.now() - activeVQ.startedAt) / 1000)) });
-    markTaskAndCheckDay(`vquiz_${vocabTopicIdx >= 0 ? vocabTopicIdx : "all"}`, "vocab_quiz");
+    const spellCount = picked.length >= 6 ? 4 : Math.max(1, Math.floor(picked.length / 2));
+    const mcqCount = picked.length - spellCount;
+
+    const qs = picked.map((it, idx) => {
+      const cw = cleanVocabWord(it.word);
+      const isSpell = idx >= mcqCount;
+      const base = {
+        word: it.word,
+        cleanWord: cw,
+        ipa: it.ipa || "",
+        type: it.type || "",
+        meaning: it.meaning,
+        example: it.example || "",
+        isWeak: weakSet.has(it.word),
+        qType: isSpell ? "spell" : "mcq"
+      };
+      if (isSpell) {
+        base.hint = buildSpellingHint(cw);
+        return base;
+      }
+      const opts = shuffleArr([it].concat(shuffleArr(parsedVocab.filter(x => x.word !== it.word && x.meaning !== it.meaning)).slice(0, 3)));
+      base.options = opts.map(o => o.meaning);
+      base.correct = opts.findIndex(o => o.word === it.word);
+      return base;
+    });
+
+    activeVQ = {
+      startedAt: Date.now(),
+      topicKey,
+      topicLabel,
+      passThreshold: Math.ceil(total * 0.8),
+      graded: false,
+      passed: false,
+      qs
+    };
+    vocabMode = "quiz";
+    renderPracticeView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  window.gradeVQ = function () {
+    if (!activeVQ) return;
+    let raw = 0;
+    const wrongItems = [];
+    if (!Array.isArray(appState.masteredVocab)) appState.masteredVocab = [];
+    if (!Array.isArray(appState.vocabWeakWords)) appState.vocabWeakWords = [];
+
+    activeVQ.qs.forEach((q, i) => {
+      let ok = false, uAns = "", rAns = "";
+      if (q.qType === "spell") {
+        const inp = document.getElementById(`vq-in-${i}`);
+        uAns = inp ? inp.value.trim() : "";
+        ok = !!(uAns && normVocabSpell(uAns) === normVocabSpell(q.cleanWord));
+        rAns = q.cleanWord;
+        if (inp) inp.style.borderColor = ok ? "var(--emerald)" : "var(--rose)";
+      } else {
+        const s = document.querySelector(`input[name="vq-${i}"]:checked`);
+        const v = s ? parseInt(s.value, 10) : -1;
+        ok = v === q.correct;
+        uAns = v >= 0 ? q.options[v] : "(Trống)";
+        rAns = q.options[q.correct];
+        q.options.forEach((_, oi) => {
+          const l = document.getElementById(`vq-l-${i}-${oi}`);
+          if (l) { l.classList.remove("opt-correct", "opt-wrong"); if (oi === q.correct) l.classList.add("opt-correct"); else if (oi === v) l.classList.add("opt-wrong"); }
+        });
+      }
+
+      const box = document.getElementById(`vq-box-${i}`), exp = document.getElementById(`vq-e-${i}`);
+      if (ok) {
+        raw++;
+        if (!appState.masteredVocab.includes(q.word)) appState.masteredVocab.push(q.word);
+        appState.vocabWeakWords = appState.vocabWeakWords.filter(w => w !== q.word);
+        if (box) box.className = "q-box graded-ok";
+        if (exp) {
+          exp.className = "explain-box show explain-ok";
+          exp.innerHTML = `✅ <strong>Thuộc chuẩn!</strong> ${escHtml(q.word)} = <em>${escHtml(q.meaning)}</em>`;
+        }
+      } else {
+        appState.masteredVocab = appState.masteredVocab.filter(w => w !== q.word);
+        if (!appState.vocabWeakWords.includes(q.word)) appState.vocabWeakWords.push(q.word);
+        wrongItems.push({
+          questionId: `vq_${q.cleanWord}`,
+          prompt: q.qType === "spell" ? `[Gõ từ] ${q.meaning}` : `[Chọn nghĩa] ${q.word}`,
+          userAnswer: uAns || "(Trống)",
+          correctAnswer: q.qType === "spell" ? q.cleanWord : `${q.cleanWord} = ${q.meaning}`,
+          explanation: q.example ? `Ví dụ: "${q.example}"` : `Nghĩa: ${q.meaning}`
+        });
+        if (box) box.className = "q-box graded-err";
+        if (exp) {
+          exp.className = "explain-box show explain-err";
+          exp.innerHTML = `❌ <strong>Chưa thuộc! Đáp án đúng: ${escHtml(q.cleanWord)}</strong> — <em>${escHtml(q.meaning)}</em>${q.example ? `<br>💬 "${escHtml(q.example)}"` : ""}`;
+        }
+      }
+    });
+
+    const total = activeVQ.qs.length;
+    const pct = Math.round((raw / total) * 100);
+    const passed = raw >= activeVQ.passThreshold;
+    activeVQ.graded = true;
+    activeVQ.passed = passed;
+
+    if (!appState.vocabStudiedTopics) appState.vocabStudiedTopics = {};
+    const prev = appState.vocabStudiedTopics[activeVQ.topicKey];
+    const prevObj = prev && typeof prev === "object" ? prev : {};
+    const prevAttempts = prevObj.attempts || 0;
+
+    if (passed) {
+      appState.vocabStudiedTopics[activeVQ.topicKey] = {
+        passed: true,
+        raw: Math.max(prevObj.raw || 0, raw),
+        lastRaw: raw,
+        max: total,
+        pct: Math.max(prevObj.pct || 0, pct),
+        attempts: prevAttempts + 1,
+        passedAt: Date.now()
+      };
+    } else {
+      appState.vocabStudiedTopics[activeVQ.topicKey] = {
+        passed: !!prevObj.passed,
+        raw: prevObj.raw || 0,
+        lastRaw: raw,
+        max: total,
+        pct: prevObj.pct || 0,
+        attempts: prevAttempts + 1,
+        lastFailedAt: Date.now()
+      };
+    }
+
+    logSession({
+      type: "vocab_quiz",
+      title: `Kiểm tra Từ vựng — ${activeVQ.topicLabel} (${passed ? "Đạt ✅" : "Chưa đạt 🔒"})`,
+      skill: "vocab",
+      partId: `vocab_${activeVQ.topicKey}`,
+      topicIdx: vocabTopicIdx >= 0 ? vocabTopicIdx : undefined,
+      raw,
+      max: total,
+      scale: null,
+      durationSec: Math.max(20, Math.round((Date.now() - activeVQ.startedAt) / 1000)),
+      wrongItems
+    });
+
+    if (passed) {
+      markTaskAndCheckDay(`vquiz_${activeVQ.topicKey}`, activeDayTaskCtx && activeDayTaskCtx.task ? activeDayTaskCtx.task.type : "vocab_study");
+      triggerConfetti();
+    } else {
+      saveState();
+    }
+
+    const subBtn = document.getElementById("vq-submit-btn");
+    if (subBtn) subBtn.style.display = "none";
+
     const vqRes = document.getElementById("vq-res");
-    vqRes.innerHTML = `<div class="callout callout-emerald" style="margin-top:0.8rem;"><strong>📊 Kết quả: ${raw} / ${activeVQ.qs.length} câu đúng!</strong> ✅ Đã ghi nhận ngay lúc ${formatTimeShort(Date.now())} vào Sổ Bố Mẹ.</div>`;
+    const savedTime = formatTimeShort(Date.now());
+    if (passed) {
+      vqRes.innerHTML = `
+        <div class="callout callout-emerald" style="margin-top:0.9rem;">
+          <strong>🏆 XUẤT SẮC! Louis đạt ${raw} / ${total} (${pct}%) — ĐÃ THUỘC &amp; MỞ KHÓA ĐÓNG PHẦN HỌC!</strong><br>
+          ✅ Đã ghi nhận ngay lúc <strong>${savedTime}</strong> vào Sổ Bố Mẹ (tự động lưu ${raw} từ vào danh sách Đã thuộc thật${wrongItems.length ? `, giữ lại ${wrongItems.length} từ cần ôn` : ""}).
+          <div style="display:flex; gap:0.55rem; flex-wrap:wrap; margin-top:0.7rem;">
+            <button class="btn btn-emerald" onclick="closeVocabMastered()">✅ Đóng phần học &amp; Quay lại Hôm nay</button>
+            <button class="btn btn-outline btn-sm" onclick="startVocabQuiz()">🔁 Kiểm tra thêm 10 từ khác</button>
+          </div>
+        </div>`;
+      showToast(`🏆 Vượt ải Từ vựng ${raw}/${total} (${pct}%) — Đã mở khóa đóng phần học!`, "#059669");
+    } else {
+      vqRes.innerHTML = `
+        <div class="callout callout-rose" style="margin-top:0.9rem;">
+          <strong>🔒 CHƯA ĐẠT (${raw} / ${total} = ${pct}% · Cần ≥ ${activeVQ.passThreshold}/${total}) — CHƯA ĐƯỢC ĐÓNG PHẦN HỌC!</strong><br>
+          Louis hãy xem kỹ <strong>${wrongItems.length} từ màu đỏ</strong> ở trên rồi kiểm tra lại (lần thi lại sẽ <strong>hỏi lại toàn bộ ${wrongItems.length} từ vừa sai</strong> để chắc chắn con thuộc thật!).<br>
+          <span class="muted" style="font-size:0.78rem;">(Đã ghi nhận lần thử ${raw}/${total} lúc ${savedTime} vào Sổ Bố Mẹ để Bố/Mẹ theo dõi.)</span>
+          <div style="display:flex; gap:0.55rem; flex-wrap:wrap; margin-top:0.7rem;">
+            <button class="btn btn-rose" onclick="startVocabQuiz()">🔁 Kiểm tra lại ngay (ưu tiên ${wrongItems.length} từ vừa sai!)</button>
+            <button class="btn btn-outline" onclick="setVMode('flashcard', true)">🃏 Lật thẻ ôn riêng ${wrongItems.length} từ chưa thuộc</button>
+          </div>
+        </div>`;
+      showToast(`🔒 Đạt ${raw}/${total} — Cần ≥ ${activeVQ.passThreshold}/${total} mới được đóng phần học!`, "#dc2626");
+    }
     vqRes.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    if (raw >= 8) triggerConfetti();
   };
   window.openVocabModal = function () { document.getElementById("vocab-modal").classList.add("open"); };
   window.closeVocabModal = function () { document.getElementById("vocab-modal").classList.remove("open"); };
@@ -24380,6 +24707,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const partAcc = computePartAccuracy();
     const doneDays = Object.keys(appState.completedDays || {}).length;
     const passedTt5 = TT5_WEEKS.filter(w => appState.tt5Results && appState.tt5Results[`w${w.week}_core`]?.passed).length;
+    const passedVocabTopics = vocabTopics.filter((_, i) => isVocabTopicPassed(i)).length;
+    const verifiedWords = (appState.masteredVocab || []).length;
 
     const calCells = [];
     for (let off = 27; off >= 0; off--) {
@@ -24393,7 +24722,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.75rem;">
           <div>
             <h2>👨‍👩‍👦 Góc Bố Mẹ Kiểm Tra Hàng Ngày — Louis</h2>
-            <p class="muted">Mốc 06/09/2026: <strong>138 (L:129 · R:131 · W:146 · S:147)</strong> → Đích Tháng 3: <strong>155–162+</strong> · Tiến độ: <strong>${doneDays}/60 ngày</strong> · TT5: <strong>${passedTt5}/${TT5_WEEKS.length} tuần</strong></p>
+            <p class="muted">Mốc 06/09/2026: <strong>138 (L:129 · R:131 · W:146 · S:147)</strong> → Đích Tháng 3: <strong>155–162+</strong> · Tiến độ: <strong>${doneDays}/60 ngày</strong> · TT5: <strong>${passedTt5}/${TT5_WEEKS.length} tuần</strong> · Từ vựng đã kiểm chứng: <strong>${verifiedWords} từ (${passedVocabTopics}/${vocabTopics.length} chủ đề)</strong></p>
           </div>
           <div style="display:flex; gap:0.4rem; flex-wrap:wrap;" class="no-print">
             <button class="btn btn-outline btn-sm" onclick="refreshParentNow()">🔄 Làm mới</button>
