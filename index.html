@@ -21789,6 +21789,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       writingEssays: [],
       speakingScores: {},
       mistakeBank: {},
+      studyNotes: [], // [{ id, date, ts, context, partId, category, text, resolved }]
       remedialDone: {},
       tt5Results: {}, // { "w1_core": { raw, max, passed, lastAt }, "tt5_phase1_check": { ... } }
       dailyLogs: [],
@@ -21860,7 +21861,11 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         q: x.questionId, t: x.testId, p: x.partId, k: x.skillTag,
         pr: (x.prompt || "").slice(0, 120), u: (x.userAnswer || "").slice(0, 60),
         c: (x.correctAnswer || "").slice(0, 60), ex: (x.explanation || "").slice(0, 140),
-        rs: x.reason || "", w: x.wrongCount || 1, ok: !!x.mastered
+        rs: x.reason || "", nt: (x.note || "").slice(0, 140), w: x.wrongCount || 1, ok: !!x.mastered
+      })),
+      sn: (appState.studyNotes || []).slice(-25).map(x => ({
+        id: x.id, dt: x.date, ts: x.ts, cx: (x.context || "").slice(0, 70),
+        p: x.partId || "", cg: x.category || "tip", tx: (x.text || "").slice(0, 180), ok: !!x.resolved
       })),
       l: (appState.dailyLogs || []).slice(-20).map(x => ({
         id: x.id, dt: x.date, ts: x.ts, ty: x.type, ti: (x.title || "").slice(0, 80),
@@ -21922,9 +21927,23 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           prompt: x.pr, userAnswer: x.u, correctAnswer: x.c,
           wrongCount: x.w, mastered: x.ok,
           reason: x.rs || (prev && prev.reason) || "",
+          note: x.nt || (prev && prev.note) || "",
           explanation: x.ex || (prev && prev.explanation) || ""
         };
       });
+      // Merge study notes
+      if (Array.isArray(payload.sn)) {
+        if (!Array.isArray(appState.studyNotes)) appState.studyNotes = [];
+        const existingNotes = new Set(appState.studyNotes.map(x => x.id));
+        payload.sn.forEach(x => {
+          if (!existingNotes.has(x.id)) {
+            appState.studyNotes.push({
+              id: x.id, date: x.dt, ts: x.ts, context: x.cx, partId: x.p,
+              category: x.cg || "tip", text: x.tx, resolved: !!x.ok
+            });
+          }
+        });
+      }
       // Merge daily logs without duplicates & reconstruct wrongItems from synced mistakeBank
       const existingIds = new Set(appState.dailyLogs.map(x => x.id));
       let latestSyncedDate = "";
@@ -21984,6 +22003,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       vt: appState.vocabStudiedTopics || {},
       p: Object.keys(appState.parentCheckins || {}).length,
       m: Object.keys(appState.mistakeBank || {}).length,
+      sn: (appState.studyNotes || []).length,
       mv: (appState.masteredVocab || []).length,
       u: appState.updatedAt || 0
     });
@@ -22045,10 +22065,19 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         appState.mistakeBank[k] = Object.assign({}, bTs >= aTs ? b : a, {
           wrongCount: Math.max(a.wrongCount || 1, b.wrongCount || 1),
           reason: b.reason || a.reason || "",
+          note: b.note || a.note || "",
           explanation: b.explanation || a.explanation || ""
         });
       }
     });
+
+    const noteMap = {};
+    (appState.studyNotes || []).concat(remoteSt.studyNotes || []).forEach(n => {
+      if (!n || !n.id) return;
+      const prev = noteMap[n.id];
+      noteMap[n.id] = prev ? Object.assign({}, prev, n, { resolved: !!(prev.resolved || n.resolved) }) : n;
+    });
+    appState.studyNotes = Object.values(noteMap).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 120);
 
     const essayMap = {};
     (appState.writingEssays || []).concat(remoteSt.writingEssays || []).forEach(e => { if (e && e.id) essayMap[e.id] = e; });
@@ -22075,6 +22104,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       vt: appState.vocabStudiedTopics || {},
       p: Object.keys(appState.parentCheckins || {}).length,
       m: Object.keys(appState.mistakeBank || {}).length,
+      sn: (appState.studyNotes || []).length,
       mv: (appState.masteredVocab || []).length,
       u: appState.updatedAt || 0
     });
@@ -22937,7 +22967,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   };
 
   // =========================================================================
-  // VIEW 2 — SỬA LỖI SAI (Siêu đơn giản: 1 nút lớn tự trộn 5 dạng bài!)
+  // VIEW 2 — SỬA LỖI SAI, GHI CHÚ & PHÂN TÍCH CẦN CẢI THIỆN GÌ
   // =========================================================================
   const FORMAT_META = {
     paraphraseDrills: { icon: "🔁", title: "Dạng 1: Đồng nghĩa (Paraphrase)", desc: "Nhận diện câu diễn đạt lại ý — chống bẫy lặp từ." },
@@ -22947,11 +22977,148 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     audioDictationDrills: { icon: "🔊", title: "Dạng 5: Nghe Chính tả & Số", desc: "Ghi chính xác giá tiền, ngày giờ, tên riêng, số nhiều L3." }
   };
 
+  const NOTE_CATEGORIES = {
+    vocab: { icon: "🔤", label: "Từ mới chưa biết", badge: "badge-merit" },
+    listening: { icon: "🎧", label: "Nghe chưa kịp", badge: "badge-rose" },
+    trap: { icon: "⚠️", label: "Dính bẫy đề thi", badge: "badge-amber" },
+    grammar: { icon: "📐", label: "Quên ngữ pháp", badge: "badge-purple" },
+    tip: { icon: "💡", label: "Mẹo cần nhớ", badge: "badge-emerald" },
+    parent: { icon: "👨‍👩‍👦", label: "Bố Mẹ dặn", badge: "badge-pass" }
+  };
+
+  let mistakeFilterStatus = "pending"; // "pending" | "all" | "mastered" | "noted"
+  let mistakeFilterSkill = "all"; // "all" | "listening" | "reading" | "grammar"
+  let noteFilterStatus = "open"; // "open" | "all" | "resolved"
+
   function getWeakSkillTags() {
     const counts = {};
     getPendingMistakes().forEach(m => { if (m.skillTag) counts[m.skillTag] = (counts[m.skillTag] || 0) + (m.wrongCount || 1); });
     return Object.entries(counts).sort((a, b) => b[1] - a[1]).map(x => x[0]);
   }
+
+  function computeImprovementInsights() {
+    const allM = Object.values(appState.mistakeBank || {});
+    const pendingM = allM.filter(m => !m.mastered);
+    const skillMap = {};
+    pendingM.forEach(m => {
+      const code = m.skillTag || m.partId || "OTHER";
+      if (!skillMap[code]) {
+        const meta = (window.LOUIS_SKILL_META && window.LOUIS_SKILL_META[code]) || null;
+        skillMap[code] = {
+          code,
+          partId: (meta && meta.partId) || m.partId || "all",
+          nameVi: (meta && meta.nameVi) || (window.LOUIS_PART_META[m.partId]?.name) || code,
+          trapTip: (meta && meta.trapTip) || "Xem kỹ giải thích từng câu sai và luyện lại gói đa dạng đạt ≥80%.",
+          pendingCount: 0,
+          totalWrong: 0
+        };
+      }
+      skillMap[code].pendingCount += 1;
+      skillMap[code].totalWrong += (m.wrongCount || 1);
+    });
+    const topSkills = Object.values(skillMap).sort((a, b) => (b.totalWrong - a.totalWrong) || (b.pendingCount - a.pendingCount));
+
+    const reasons = { "Chưa biết": 0, "Đọc nhầm": 0, "Làm vội": 0, "Chưa gắn": 0 };
+    allM.forEach(m => {
+      if (m.reason && reasons[m.reason] !== undefined) reasons[m.reason] += 1;
+      else reasons["Chưa gắn"] += 1;
+    });
+    const taggedTotal = reasons["Chưa biết"] + reasons["Đọc nhầm"] + reasons["Làm vội"];
+    let reasonAdvice = "Khi nộp bài, hãy bấm chọn lý do sai (Chưa biết / Đọc nhầm / Làm vội) và ghi chú 1 dòng để máy phân tích chính xác điểm cần sửa nhất!";
+    if (taggedTotal > 0) {
+      if (reasons["Làm vội"] >= reasons["Chưa biết"] && reasons["Làm vội"] >= reasons["Đọc nhầm"]) {
+        reasonAdvice = "⚡ Louis hiểu bài nhưng đang mất điểm oan do LÀM VỘI — hãy tập thói quen soát lại câu trả lời 30 giây trước khi bấm Nộp bài!";
+      } else if (reasons["Đọc nhầm"] >= reasons["Chưa biết"]) {
+        reasonAdvice = "👀 Louis hay bị ĐỌC NHẦM / DÍNH BẪY — hãy gạch chân từ phủ định (not, except, only) và kiểm tra đủ 3 tiêu chí trước khi chọn!";
+      } else {
+        reasonAdvice = "🧠 Đa số lỗi là do CHƯA BIẾT từ vựng/ngữ pháp — cần ưu tiên học Từ vựng + làm đề Ngữ pháp TT5 trước khi tăng tốc đề thi!";
+      }
+    }
+
+    const notes = appState.studyNotes || [];
+    const openNotes = notes.filter(n => !n.resolved);
+    const notedMistakes = allM.filter(m => m.note && m.note.trim());
+    const weakVocab = appState.vocabWeakWords || [];
+    return { allM, pendingM, topSkills, reasons, taggedTotal, reasonAdvice, notes, openNotes, notedMistakes, weakVocab };
+  }
+
+  window.setMistakeFilter = function (status, skill) {
+    if (status) mistakeFilterStatus = status;
+    if (skill) mistakeFilterSkill = skill;
+    renderMistakesView();
+  };
+  window.setNoteFilter = function (st) {
+    noteFilterStatus = st;
+    renderMistakesView();
+  };
+  window.openWeakVocabFromInsights = function () {
+    vocabTopicIdx = -1;
+    vocabWeakOnly = true;
+    vocabMode = "flashcard";
+    practiceSubTab = "vocab";
+    switchTab("practice");
+  };
+
+  window.addStudyNote = function (textInputId, catSelectId, contextLabel, partId, rerenderMode) {
+    const inp = document.getElementById(textInputId);
+    const catEl = document.getElementById(catSelectId);
+    const text = (inp ? inp.value : "").trim();
+    if (!text) { showToast("Hãy nhập nội dung ghi chú trước khi lưu nhé!", "#d97706"); return; }
+    if (!Array.isArray(appState.studyNotes)) appState.studyNotes = [];
+    appState.studyNotes.unshift({
+      id: "note_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+      date: getTodayStr(),
+      ts: Date.now(),
+      context: contextLabel || "Ghi chú tự do",
+      partId: partId || "",
+      category: (catEl && catEl.value) || "tip",
+      text,
+      resolved: false
+    });
+    if (inp) inp.value = "";
+    saveState();
+    showToast("📝 Đã lưu ghi chú vào Sổ Cải Thiện!", "#059669");
+    if (rerenderMode === "focus") refreshFocusNoteDrawer();
+    else if (rerenderMode === "parent") renderParentView();
+    else renderMistakesView();
+  };
+
+  window.toggleNoteResolved = function (noteId, rerenderMode) {
+    const n = (appState.studyNotes || []).find(x => x.id === noteId);
+    if (!n) return;
+    n.resolved = !n.resolved;
+    saveState();
+    showToast(n.resolved ? "✅ Đã đánh dấu cải thiện xong ghi chú này!" : "↩ Đã mở lại ghi chú cần cải thiện.");
+    if (rerenderMode === "focus") refreshFocusNoteDrawer();
+    else if (rerenderMode === "parent") renderParentView();
+    else renderMistakesView();
+  };
+
+  window.deleteStudyNote = function (noteId, rerenderMode) {
+    appState.studyNotes = (appState.studyNotes || []).filter(x => x.id !== noteId);
+    saveState();
+    showToast("🗑️ Đã xóa ghi chú.");
+    if (rerenderMode === "focus") refreshFocusNoteDrawer();
+    else if (rerenderMode === "parent") renderParentView();
+    else renderMistakesView();
+  };
+
+  window.quickSaveRemedialNote = function (text, partId) {
+    if (!Array.isArray(appState.studyNotes)) appState.studyNotes = [];
+    appState.studyNotes.unshift({
+      id: "note_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+      date: getTodayStr(),
+      ts: Date.now(),
+      context: (focusMode && focusMode.title) || "Bài Sửa Lỗi",
+      partId: partId || "",
+      category: "trap",
+      text: String(text || "").slice(0, 180),
+      resolved: false
+    });
+    saveState();
+    refreshFocusNoteDrawer();
+    showToast("📝 Đã lưu câu hay sai này vào Sổ Ghi Chú!", "#059669");
+  };
 
   function renderMistakesView() {
     const pane = document.getElementById("view-mistakes");
@@ -22959,21 +23126,38 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const pending = getPendingMistakes();
     const mastered = getMasteredMistakes();
     const weakTags = getWeakSkillTags();
+    const ins = computeImprovementInsights();
+
+    const filteredMistakes = ins.allM.filter(m => {
+      if (mistakeFilterStatus === "pending" && m.mastered) return false;
+      if (mistakeFilterStatus === "mastered" && !m.mastered) return false;
+      if (mistakeFilterStatus === "noted" && !(m.note && m.note.trim())) return false;
+      if (mistakeFilterSkill === "listening" && !String(m.partId || "").startsWith("listening")) return false;
+      if (mistakeFilterSkill === "reading" && !(String(m.partId || "").startsWith("reading") && !String(m.prompt || "").startsWith("[TT5"))) return false;
+      if (mistakeFilterSkill === "grammar" && !String(m.prompt || "").startsWith("[TT5") && m.partId !== "reading_6") return false;
+      return true;
+    }).sort((a, b) => (a.mastered ? 1 : 0) - (b.mastered ? 1 : 0) || (b.lastWrongAt || 0) - (a.lastWrongAt || 0));
+
+    const filteredNotes = ins.notes.filter(n => {
+      if (noteFilterStatus === "open") return !n.resolved;
+      if (noteFilterStatus === "resolved") return !!n.resolved;
+      return true;
+    });
 
     pane.innerHTML = `
-      <div class="card" style="text-align:center; padding:1.8rem 1.4rem; border:2px solid ${pending.length ? "var(--rose)" : "var(--emerald)"};">
-        <div style="font-size:2.6rem; margin-bottom:0.35rem;">${pending.length ? "🔧" : "🎉"}</div>
-        <h2 style="font-size:1.45rem; color:${pending.length ? "var(--rose)" : "var(--emerald)"};">
+      <div class="card" style="text-align:center; padding:1.6rem 1.35rem; border:2px solid ${pending.length ? "var(--rose)" : "var(--emerald)"};">
+        <div style="font-size:2.4rem; margin-bottom:0.3rem;">${pending.length ? "🔧" : "🎉"}</div>
+        <h2 style="font-size:1.4rem; color:${pending.length ? "var(--rose)" : "var(--emerald)"};">
           ${pending.length ? `Louis đang có ${pending.length} câu sai cần luyện thêm` : "Tuyệt vời! Louis không còn câu sai nào tồn đọng!"}
         </h2>
-        <p class="muted" style="max-width:560px; margin:0.4rem auto 1.15rem;">
+        <p class="muted" style="max-width:560px; margin:0.35rem auto 1rem;">
           ${pending.length
             ? "Máy đã tự chọn sẵn <strong>nhiều dạng bài tập khác nhau</strong> (Săn bẫy, Đồng nghĩa, Điền từ, Nghe chính tả) đúng vào lỗi con vừa sai. Làm đạt <strong>≥ 80%</strong> là xóa sạch lỗi!"
             : `Con đã khắc phục xong <strong>${mastered.length}</strong> lỗi sai! Bấm nút dưới nếu muốn luyện thêm gói hỗn hợp tăng điểm Nghe & Đọc.`}
         </p>
 
         ${weakTags.length ? `
-          <div style="display:flex; justify-content:center; flex-wrap:wrap; gap:0.4rem; margin-bottom:1.1rem;">
+          <div style="display:flex; justify-content:center; flex-wrap:wrap; gap:0.4rem; margin-bottom:1rem;">
             ${weakTags.slice(0, 4).map(t => `<span class="badge badge-rose">⚠️ ${escHtml(window.LOUIS_SKILL_META[t]?.nameVi || t)}</span>`).join("")}
           </div>
         ` : ""}
@@ -22981,6 +23165,97 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         <button class="btn btn-lg ${pending.length ? "btn-rose" : "btn-emerald"}" onclick="startAutoSmartFix('all')">
           🚀 ${pending.length ? "Bắt đầu Sửa Lỗi Ngay (6–8 câu đa dạng)" : "Luyện Gói Hỗn Hợp Tăng Điểm (6 câu)"}
         </button>
+      </div>
+
+      <!-- BẢNG PHÂN TÍCH TỔNG HỢP: ĐANG CẦN CẢI THIỆN GÌ NHẤT? -->
+      <div class="card" style="border-left:4px solid var(--amber);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+          <h3 style="margin:0; color:var(--primary);">🎯 Tổng hợp: Louis đang cần cải thiện gì nhất?</h3>
+          <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+            <span class="badge badge-rose">⚠️ ${pending.length} câu sai</span>
+            <span class="badge badge-amber">📝 ${ins.openNotes.length} ghi chú đang mở</span>
+            ${ins.weakVocab.length ? `<span class="badge badge-purple">🔤 ${ins.weakVocab.length} từ hay quên</span>` : ""}
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:0.75rem; gap:0.55rem;">
+          <div class="card-soft" style="margin:0; padding:0.65rem 0.8rem; text-align:center;">
+            <div class="muted" style="font-size:0.74rem; font-weight:700;">🧠 Chưa biết kiến thức</div>
+            <div style="font-size:1.25rem; font-weight:800; color:var(--rose);">${ins.reasons["Chưa biết"]}</div>
+          </div>
+          <div class="card-soft" style="margin:0; padding:0.65rem 0.8rem; text-align:center;">
+            <div class="muted" style="font-size:0.74rem; font-weight:700;">👀 Đọc nhầm / Dính bẫy</div>
+            <div style="font-size:1.25rem; font-weight:800; color:var(--amber);">${ins.reasons["Đọc nhầm"]}</div>
+          </div>
+          <div class="card-soft" style="margin:0; padding:0.65rem 0.8rem; text-align:center;">
+            <div class="muted" style="font-size:0.74rem; font-weight:700;">⚡ Làm vội / Ẩu</div>
+            <div style="font-size:1.25rem; font-weight:800; color:var(--primary);">${ins.reasons["Làm vội"]}</div>
+          </div>
+        </div>
+        <div class="callout" style="margin-top:0; font-size:0.84rem;">${ins.reasonAdvice}</div>
+
+        ${ins.topSkills.length ? `
+          <div style="display:flex; flex-direction:column; gap:0.5rem; margin-top:0.7rem;">
+            ${ins.topSkills.slice(0, 4).map((sk, idx) => `
+              <div class="card-soft" style="margin:0; padding:0.7rem 0.9rem; border-left:4px solid ${idx === 0 ? "var(--rose)" : "var(--amber)"};">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem;">
+                  <strong style="font-size:0.88rem;">#${idx + 1} ${escHtml(sk.nameVi)} <span class="badge badge-rose">${sk.pendingCount} câu (${sk.totalWrong} lần sai)</span></strong>
+                  <button class="btn btn-rose btn-sm" onclick="startAutoSmartFix('${jsStrAttr(sk.partId)}')">▶ Luyện ngay</button>
+                </div>
+                <div class="muted" style="font-size:0.79rem; margin-top:0.25rem;">💡 <strong>Cách khắc phục:</strong> ${escHtml(sk.trapTip)}</div>
+              </div>
+            `).join("")}
+          </div>
+        ` : `<p class="muted" style="margin-top:0.5rem;">Chưa có kỹ năng yếu nào tồn đọng — cứ tiếp tục làm bài để máy theo dõi nhé!</p>`}
+
+        ${ins.weakVocab.length ? `
+          <div class="callout callout-amber" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0;">
+            <span>🔤 <strong>${ins.weakVocab.length} từ vựng hay quên:</strong> ${escHtml(ins.weakVocab.slice(0, 6).join(", "))}${ins.weakVocab.length > 6 ? "..." : ""}</span>
+            <button class="btn btn-amber btn-sm" onclick="openWeakVocabFromInsights()">🃏 Ôn ngay</button>
+          </div>
+        ` : ""}
+      </div>
+
+      <!-- SỔ GHI CHÚ TRONG LÚC LÀM BÀI -->
+      <div class="card" style="border-left:4px solid var(--primary);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.7rem;">
+          <h3 style="margin:0; color:var(--primary);">📝 Sổ Ghi Chú Trong Lúc Làm Bài (${ins.openNotes.length} cần nhớ · ${ins.notes.length - ins.openNotes.length} đã cải thiện)</h3>
+          <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+            <button class="btn btn-sm ${noteFilterStatus === "open" ? "" : "btn-outline"}" onclick="setNoteFilter('open')">📌 Cần cải thiện (${ins.openNotes.length})</button>
+            <button class="btn btn-sm ${noteFilterStatus === "all" ? "" : "btn-outline"}" onclick="setNoteFilter('all')">Tất cả (${ins.notes.length})</button>
+            <button class="btn btn-sm ${noteFilterStatus === "resolved" ? "" : "btn-outline"}" onclick="setNoteFilter('resolved')">✅ Đã xong</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:0.45rem; flex-wrap:wrap; margin-bottom:0.8rem;">
+          <select id="hub-note-cat" style="font-size:0.8rem; padding:0.42rem 0.6rem;">
+            ${Object.entries(NOTE_CATEGORIES).map(([k, v]) => `<option value="${k}">${v.icon} ${v.label}</option>`).join("")}
+          </select>
+          <input id="hub-note-inp" type="text" style="flex:1; min-width:210px; font-size:0.84rem;" placeholder="Ghi nhanh điều cần cải thiện (VD: Hay nhầm thì quá khứ đơn / Quên từ 'accommodation'...)..." onkeydown="if(event.key==='Enter') addStudyNote('hub-note-inp','hub-note-cat','Sổ Cải Thiện','','mistakes')">
+          <button class="btn btn-emerald btn-sm" onclick="addStudyNote('hub-note-inp','hub-note-cat','Sổ Cải Thiện','','mistakes')">💾 Thêm ghi chú</button>
+        </div>
+
+        ${!filteredNotes.length
+          ? `<p class="muted" style="font-size:0.83rem;">Chưa có ghi chú nào trong mục này. Khi làm bài, Louis có thể bấm nút <strong>📝 Ghi chú</strong> ở góc trên để lưu ngay từ mới hoặc lỗi cần nhớ!</p>`
+          : `<div style="display:flex; flex-direction:column; gap:0.5rem;">
+              ${filteredNotes.slice(0, 30).map(n => {
+                const cm = NOTE_CATEGORIES[n.category] || NOTE_CATEGORIES.tip;
+                return `
+                  <div class="card-soft" style="margin:0; padding:0.7rem 0.9rem; border-left:4px solid ${n.resolved ? "var(--emerald)" : "var(--primary)"}; opacity:${n.resolved ? "0.75" : "1"};">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.25rem;">
+                      <div style="display:flex; gap:0.35rem; flex-wrap:wrap; align-items:center;">
+                        <span class="badge ${cm.badge}">${cm.icon} ${cm.label}</span>
+                        <span class="muted" style="font-size:0.75rem;">${escHtml(n.context)} · ${formatDateVi(n.date)} ${formatTimeShort(n.ts)}</span>
+                      </div>
+                      <div style="display:flex; gap:0.3rem;">
+                        <button class="btn btn-sm ${n.resolved ? "btn-outline" : "btn-emerald"}" style="padding:0.18rem 0.5rem; font-size:0.73rem;" onclick="toggleNoteResolved('${jsStrAttr(n.id)}','mistakes')">${n.resolved ? "↩ Mở lại" : "✅ Đã cải thiện"}</button>
+                        <button class="btn btn-outline btn-sm" style="padding:0.18rem 0.45rem; font-size:0.73rem;" onclick="deleteStudyNote('${jsStrAttr(n.id)}','mistakes')" title="Xóa">🗑️</button>
+                      </div>
+                    </div>
+                    <div style="font-weight:700; font-size:0.88rem; ${n.resolved ? "text-decoration:line-through;" : ""}">${escHtml(n.text)}</div>
+                  </div>`;
+              }).join("")}
+            </div>`}
       </div>
 
       <!-- Chọn riêng từng dạng trong 5 dạng (thu gọn gọn gàng) -->
@@ -22997,20 +23272,33 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         </div>
       </details>
 
-      <!-- Danh sách chi tiết câu sai -->
-      <details class="clean-fold" ${pending.length > 0 && pending.length <= 10 ? "open" : ""}>
-        <summary>📒 Xem sổ các câu đã làm sai (${pending.length} đang sửa · ${mastered.length} đã xong)</summary>
-        <div style="margin-top:0.8rem; display:flex; flex-direction:column; gap:0.55rem;">
-          ${pending.length + mastered.length === 0
-            ? `<p class="muted">Chưa có câu sai nào được ghi nhận.</p>`
-            : pending.concat(mastered).slice(0, 30).map(m => `
+      <!-- SỔ TẬP HỢP TOÀN BỘ LỖI SAI (CÓ BỘ LỌC & GHI CHÚ TRỰC TIẾP) -->
+      <details class="clean-fold" ${pending.length > 0 ? "open" : ""}>
+        <summary>📒 Sổ tập hợp toàn bộ các câu đã làm sai (${pending.length} đang sửa · ${mastered.length} đã xong · ${ins.notedMistakes.length} có ghi chú)</summary>
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.45rem; margin:0.75rem 0;">
+          <div style="display:flex; gap:0.3rem; flex-wrap:wrap;">
+            ${[["pending","⚠️ Đang sửa"],["all","Tất cả"],["noted","📝 Có ghi chú"],["mastered","✅ Đã xong"]].map(([k, lbl]) =>
+              `<button class="btn btn-sm ${mistakeFilterStatus === k ? "" : "btn-outline"}" onclick="setMistakeFilter('${k}', null)">${lbl}</button>`
+            ).join("")}
+          </div>
+          <div style="display:flex; gap:0.3rem; flex-wrap:wrap;">
+            ${[["all","Mọi kỹ năng"],["listening","🎧 Nghe"],["reading","📖 Đọc"],["grammar","📘 Ngữ pháp TT5/R6"]].map(([k, lbl]) =>
+              `<button class="btn btn-sm ${mistakeFilterSkill === k ? "btn-amber" : "btn-outline"}" onclick="setMistakeFilter(null, '${k}')">${lbl}</button>`
+            ).join("")}
+          </div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:0.55rem;">
+          ${filteredMistakes.length === 0
+            ? `<p class="muted">Không có câu sai nào trong bộ lọc hiện tại.</p>`
+            : filteredMistakes.slice(0, 40).map(m => `
               <div class="card-soft" style="margin:0; border-left:4px solid ${m.mastered ? "var(--emerald)" : "var(--rose)"};">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.3rem;">
                   <div style="display:flex; gap:0.35rem; flex-wrap:wrap; align-items:center;">
                     <span class="badge ${m.mastered ? "badge-emerald" : "badge-rose"}">${m.mastered ? "✅ Đã khắc phục" : "⚠️ Cần sửa"} · ${window.LOUIS_PART_META[m.partId]?.name || m.partId}</span>
+                    ${(m.wrongCount || 1) > 1 ? `<span class="badge badge-rose">Sai ${m.wrongCount} lần</span>` : ""}
                     ${m.reason ? `<span class="badge badge-amber">Lý do: ${escHtml(m.reason)}</span>` : ""}
                   </div>
-                  ${!m.mastered ? `<button class="btn btn-rose btn-sm" onclick="startAutoSmartFix('${m.partId}')">Luyện thêm phần này ▶</button>` : ""}
+                  ${!m.mastered ? `<button class="btn btn-rose btn-sm" onclick="startAutoSmartFix('${jsStrAttr(m.partId)}')">Luyện thêm phần này ▶</button>` : ""}
                 </div>
                 <div style="font-weight:700; font-size:0.86rem;">${escHtml(m.prompt)}</div>
                 <div style="font-size:0.82rem; margin-top:0.2rem;">
@@ -23018,6 +23306,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
                   <span style="color:var(--emerald); font-weight:800;">Đáp án: ${escHtml(m.correctAnswer)}</span>
                 </div>
                 ${m.explanation ? `<div class="muted" style="font-size:0.79rem; margin-top:0.2rem;">💡 ${escHtml(m.explanation)}</div>` : ""}
+                ${mistakeReasonPickerHtml(m.questionId, "hub")}
               </div>
             `).join("")}
         </div>
@@ -23206,21 +23495,102 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       saveState();
     }
     if (btnEl && btnEl.parentNode) {
-      btnEl.parentNode.querySelectorAll("button").forEach(b => b.className = "btn btn-outline btn-sm");
+      btnEl.parentNode.querySelectorAll("button[data-rsn]").forEach(b => b.className = "btn btn-outline btn-sm");
       btnEl.className = "btn btn-amber btn-sm";
     }
     showToast(`Đã ghi nhận nguyên nhân: ${reason}`);
   };
 
-  function mistakeReasonPickerHtml(qId) {
+  window.saveMistakeNote = function (qId, inpId) {
+    const inp = document.getElementById(inpId);
+    const val = (inp ? inp.value : "").trim();
+    if (!appState.mistakeBank[qId]) return;
+    appState.mistakeBank[qId].note = val;
+    saveState();
+    showToast(val ? "📝 Đã lưu ghi chú rút kinh nghiệm cho câu này!" : "Đã xóa ghi chú câu này.", "#059669");
+    if (currentTab === "mistakes" && !focusMode) renderMistakesView();
+  };
+
+  function mistakeReasonPickerHtml(qId, scopePrefix) {
     const cur = appState.mistakeBank[qId]?.reason || "";
+    const curNote = appState.mistakeBank[qId]?.note || "";
+    const safeId = `mn_${scopePrefix || "ex"}_${String(qId).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
     return `
-      <div style="margin-top:0.45rem; display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap; font-size:0.74rem;">
-        <span class="muted">Lý do sai (TT5):</span>
-        ${["Chưa biết", "Đọc nhầm", "Làm vội"].map(r =>
-          `<button class="btn ${cur === r ? "btn-amber" : "btn-outline"} btn-sm" style="padding:0.15rem 0.45rem; font-size:0.72rem;" onclick="setMistakeReason('${jsStrAttr(qId)}', '${r}', this)">${r}</button>`
-        ).join("")}
+      <div style="margin-top:0.5rem; padding-top:0.45rem; border-top:1px dashed var(--border); display:flex; flex-direction:column; gap:0.4rem;">
+        <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap; font-size:0.74rem;">
+          <span class="muted" style="font-weight:700;">Lý do sai (TT5):</span>
+          ${["Chưa biết", "Đọc nhầm", "Làm vội"].map(r =>
+            `<button type="button" data-rsn="1" class="btn ${cur === r ? "btn-amber" : "btn-outline"} btn-sm" style="padding:0.15rem 0.45rem; font-size:0.72rem;" onclick="setMistakeReason('${jsStrAttr(qId)}', '${r}', this)">${r}</button>`
+          ).join("")}
+        </div>
+        <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap;">
+          <input type="text" id="${safeId}" value="${escHtml(curNote)}" placeholder="📝 Ghi chú rút kinh nghiệm (VD: Quên nghĩa từ / Nghe nhầm số...)" style="flex:1; min-width:190px; font-size:0.76rem; padding:0.28rem 0.55rem;" onkeydown="if(event.key==='Enter') saveMistakeNote('${jsStrAttr(qId)}', '${safeId}')">
+          <button type="button" class="btn btn-outline btn-sm" style="padding:0.24rem 0.55rem; font-size:0.73rem;" onclick="saveMistakeNote('${jsStrAttr(qId)}', '${safeId}')">💾 Lưu chú</button>
+        </div>
       </div>`;
+  }
+
+  function getCurrentFocusNoteContext() {
+    if (!focusMode) return { label: "Luyện tập", partId: "" };
+    if (focusMode.kind === "exam") {
+      const m = window.LOUIS_PART_META[focusMode.partId];
+      return { label: `${focusMode.test.title} — ${m ? m.name : focusMode.partId}`, partId: focusMode.partId };
+    }
+    return { label: focusMode.title || "Bài luyện tập", partId: focusMode.filterPart || "" };
+  }
+
+  function focusNoteButtonHtml() {
+    const ctx = getCurrentFocusNoteContext();
+    const cnt = (appState.studyNotes || []).filter(n => n.context === ctx.label).length;
+    return `<button class="btn btn-outline btn-sm" id="focus-note-toggle-btn" onclick="toggleFocusNoteDrawer()" title="Ghi chú nhanh từ mới, chỗ khó hoặc lỗi cần nhớ trong lúc làm bài">📝 Ghi chú${cnt ? ` (${cnt})` : ""}</button>`;
+  }
+
+  function focusNoteDrawerHtml() {
+    return `<div id="focus-note-drawer" class="card" style="display:none; padding:0.9rem 1.05rem; border-left:4px solid var(--amber); background:var(--card-sub); margin-top:-0.4rem;"></div>`;
+  }
+
+  window.toggleFocusNoteDrawer = function () {
+    const dr = document.getElementById("focus-note-drawer");
+    if (!dr) return;
+    const opening = dr.style.display === "none";
+    dr.style.display = opening ? "block" : "none";
+    if (opening) refreshFocusNoteDrawer();
+  };
+
+  function refreshFocusNoteDrawer() {
+    const ctx = getCurrentFocusNoteContext();
+    const list = (appState.studyNotes || []).filter(n => n.context === ctx.label);
+    const btn = document.getElementById("focus-note-toggle-btn");
+    if (btn) btn.textContent = `📝 Ghi chú${list.length ? ` (${list.length})` : ""}`;
+    const dr = document.getElementById("focus-note-drawer");
+    if (!dr) return;
+    dr.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+        <strong style="font-size:0.86rem; color:var(--primary);">📝 Ghi chú nhanh trong lúc làm bài — ${escHtml(ctx.label)}</strong>
+        <button class="btn btn-outline btn-sm" style="padding:0.15rem 0.45rem;" onclick="toggleFocusNoteDrawer()">Ẩn ▴</button>
+      </div>
+      <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.55rem;">
+        <select id="fn-cat" style="font-size:0.78rem; padding:0.35rem 0.5rem;">
+          ${["vocab","listening","trap","grammar","tip"].map(k => `<option value="${k}">${NOTE_CATEGORIES[k].icon} ${NOTE_CATEGORIES[k].label}</option>`).join("")}
+        </select>
+        <input id="fn-inp" type="text" style="flex:1; min-width:200px; font-size:0.82rem; padding:0.38rem 0.6rem;" placeholder="Ghi lại từ chưa biết, chỗ nghe không rõ hoặc bẫy cần nhớ..." onkeydown="if(event.key==='Enter') addStudyNote('fn-inp','fn-cat','${jsStrAttr(ctx.label)}','${jsStrAttr(ctx.partId)}','focus')">
+        <button class="btn btn-emerald btn-sm" onclick="addStudyNote('fn-inp','fn-cat','${jsStrAttr(ctx.label)}','${jsStrAttr(ctx.partId)}','focus')">💾 Lưu</button>
+      </div>
+      ${list.length ? `
+        <div style="display:flex; flex-direction:column; gap:0.35rem;">
+          ${list.map(n => {
+            const cm = NOTE_CATEGORIES[n.category] || NOTE_CATEGORIES.tip;
+            return `<div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; background:var(--card); padding:0.45rem 0.65rem; border-radius:8px; border:1px solid var(--border); font-size:0.8rem;">
+              <div><span class="badge ${cm.badge}" style="margin-right:0.35rem;">${cm.icon} ${cm.label}</span><span style="${n.resolved ? "text-decoration:line-through; opacity:0.6;" : "font-weight:700;"}">${escHtml(n.text)}</span></div>
+              <div style="display:flex; gap:0.25rem; flex-shrink:0;">
+                <button class="btn btn-outline btn-sm" style="padding:0.12rem 0.4rem; font-size:0.7rem;" onclick="toggleNoteResolved('${jsStrAttr(n.id)}','focus')">${n.resolved ? "↩" : "✅"}</button>
+                <button class="btn btn-outline btn-sm" style="padding:0.12rem 0.4rem; font-size:0.7rem;" onclick="deleteStudyNote('${jsStrAttr(n.id)}','focus')">✕</button>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+      ` : `<div class="muted" style="font-size:0.76rem;">Mọi ghi chú sẽ tự tập hợp sang tab <strong>🔧 Sửa lỗi</strong> &amp; <strong>👨‍👩‍👦 Bố Mẹ</strong> để biết rõ cần ôn thêm gì.</div>`}
+    `;
   }
 
   window.exitFocusExercise = function () {
@@ -23285,11 +23655,13 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           <button class="btn btn-outline btn-sm" onclick="exitFocusExercise()">◀ Quay lại</button>
           <strong style="font-family:var(--font-head); font-size:1.08rem; color:var(--primary);">${escHtml(test.title)} · ${meta.name}</strong>
         </div>
-        <div style="display:flex; align-items:center; gap:0.45rem;">
+        <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+          ${focusNoteButtonHtml()}
           <button class="btn btn-outline btn-sm" onclick="toggleTimedCountdown(${meta.timeMin || 10})" title="Bấm giờ đếm ngược chuẩn phòng thi PET">⏱️ Đếm ngược ${meta.timeMin || 10}p</button>
           <span style="font-family:monospace; font-weight:800; background:var(--card-sub); padding:0.3rem 0.65rem; border-radius:8px; border:1px solid var(--border);"><span id="focus-clock">00:00</span></span>
         </div>
       </div>
+      ${focusNoteDrawerHtml()}
 
       <div id="focus-part-pills" style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:1rem;">
         ${renderFocusPartPillsHtml(test, partId, skill)}
@@ -23442,7 +23814,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       if (v === p.correct) { raw++; b.className = "q-box graded-ok"; e.className = "explain-box show explain-ok"; e.innerHTML = `✅ <strong>Đúng (Mục ${p.correct})!</strong> ${escHtml(p.explanation)}`; }
       else {
         b.className = "q-box graded-err"; e.className = "explain-box show explain-err";
-        e.innerHTML = `❌ <strong>Đáp án: Mục ${p.correct}</strong><br>💡 ${escHtml(p.explanation)}`;
+        e.innerHTML = `❌ <strong>Đáp án: Mục ${p.correct}</strong><br>💡 ${escHtml(p.explanation)}${mistakeReasonPickerHtml(p.id)}`;
         wrong.push({ questionId: p.id, testId: focusMode.test.testId, partId: "reading_2", skillTag: p.skillTag, prompt: `[R2 - ${p.name}] ${p.description}`, userAnswer: v ? `Mục ${v}` : "(Trống)", correctAnswer: `Mục ${p.correct}`, explanation: p.explanation });
       }
     });
@@ -23482,7 +23854,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       if (v === q.correct) { raw++; b.className = "q-box graded-ok"; e.className = "explain-box show explain-ok"; e.innerHTML = `✅ <strong>Đúng!</strong> ${escHtml(q.explanation)}`; }
       else {
         b.className = "q-box graded-err"; e.className = "explain-box show explain-err";
-        e.innerHTML = `❌ <strong>Đáp án: ${escHtml(q.options[q.correct])}</strong><br>💡 ${escHtml(q.explanation)}`;
+        e.innerHTML = `❌ <strong>Đáp án: ${escHtml(q.options[q.correct])}</strong><br>💡 ${escHtml(q.explanation)}${mistakeReasonPickerHtml(q.id)}`;
         wrong.push({ questionId: q.id, testId: focusMode.test.testId, partId: "reading_3", skillTag: q.skillTag, prompt: `[R3] ${q.question}`, userAnswer: v >= 0 ? q.options[v] : "(Trống)", correctAnswer: q.options[q.correct], explanation: q.explanation });
       }
     });
@@ -23518,7 +23890,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         s.style.borderColor = "var(--rose)"; b.innerHTML = ` <span class="badge badge-rose">Đúng: ${g.correct}</span>`;
         wrong.push({ questionId: g.id, testId: focusMode.test.testId, partId: "reading_4", skillTag: g.skillTag, prompt: `[R4] Ô [${g.gapNum}] (${g.clueWords})`, userAnswer: v || "(Trống)", correctAnswer: `Câu ${g.correct}`, explanation: g.explanation });
       }
-      html += `<div class="explain-box show ${ok ? "explain-ok" : "explain-err"}" style="margin-bottom:0.45rem;"><strong>Ô [${g.gapNum}] — Đáp án ${g.correct}</strong> ${ok ? "✅" : "❌"} (<em>Từ nối: ${escHtml(g.clueWords)}</em>)<br>💡 ${escHtml(g.explanation)}</div>`;
+      html += `<div class="explain-box show ${ok ? "explain-ok" : "explain-err"}" style="margin-bottom:0.45rem;"><strong>Ô [${g.gapNum}] — Đáp án ${g.correct}</strong> ${ok ? "✅" : "❌"} (<em>Từ nối: ${escHtml(g.clueWords)}</em>)<br>💡 ${escHtml(g.explanation)}${ok ? "" : mistakeReasonPickerHtml(g.id)}</div>`;
     });
     document.getElementById("r4-exps").innerHTML = html;
     finishObjectivePart("reading_4", "reading", raw, p4.gaps.length, wrong, "r4-res");
@@ -23549,7 +23921,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         s.style.borderColor = "var(--rose)"; b.innerHTML = ` <span class="badge badge-rose">Đúng: ${escHtml(rw)}</span>`;
         wrong.push({ questionId: q.id, testId: focusMode.test.testId, partId: "reading_5", skillTag: q.skillTag, prompt: `[R5] Ô (${q.gapNum}): [${q.options.join(" / ")}]`, userAnswer: v >= 0 ? q.options[v] : "(Trống)", correctAnswer: rw, explanation: q.explanation });
       }
-      html += `<div class="explain-box show ${ok ? "explain-ok" : "explain-err"}" style="margin-bottom:0.45rem;"><strong>Ô (${q.gapNum}) — Đáp án: ${escHtml(rw)}</strong> ${ok ? "✅" : "❌"}<br>💡 ${escHtml(q.explanation)}</div>`;
+      html += `<div class="explain-box show ${ok ? "explain-ok" : "explain-err"}" style="margin-bottom:0.45rem;"><strong>Ô (${q.gapNum}) — Đáp án: ${escHtml(rw)}</strong> ${ok ? "✅" : "❌"}<br>💡 ${escHtml(q.explanation)}${ok ? "" : mistakeReasonPickerHtml(q.id)}</div>`;
     });
     document.getElementById("r5-exps").innerHTML = html;
     finishObjectivePart("reading_5", "reading", raw, p5.questions.length, wrong, "r5-res");
@@ -23580,7 +23952,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         inp.style.borderColor = "var(--rose)"; b.innerHTML = ` <span class="badge badge-rose">Đúng: ${escHtml(g.answers.join(" / "))}</span>`;
         wrong.push({ questionId: g.id, testId: focusMode.test.testId, partId: "reading_6", skillTag: g.skillTag, prompt: `[R6] Ô (${g.gapNum}) — ${g.grammarPoint}`, userAnswer: v || "(Trống)", correctAnswer: g.answers.join(" / "), explanation: g.explanation });
       }
-      html += `<div class="explain-box show ${ok ? "explain-ok" : "explain-err"}" style="margin-bottom:0.45rem;"><strong>Ô (${g.gapNum}) — Đáp án: ${escHtml(g.answers.join(" / "))}</strong> ${ok ? "✅" : "❌"} (<em>${escHtml(g.grammarPoint)}</em>)<br>💡 ${escHtml(g.explanation)}</div>`;
+      html += `<div class="explain-box show ${ok ? "explain-ok" : "explain-err"}" style="margin-bottom:0.45rem;"><strong>Ô (${g.gapNum}) — Đáp án: ${escHtml(g.answers.join(" / "))}</strong> ${ok ? "✅" : "❌"} (<em>${escHtml(g.grammarPoint)}</em>)<br>💡 ${escHtml(g.explanation)}${ok ? "" : mistakeReasonPickerHtml(g.id)}</div>`;
     });
     document.getElementById("r6-exps").innerHTML = html;
     finishObjectivePart("reading_6", "reading", raw, p6.gaps.length, wrong, "r6-res");
@@ -23748,7 +24120,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       if (v === q.correct) { raw++; b.className = "q-box graded-ok"; e.className = "explain-box show explain-ok"; e.innerHTML = `✅ <strong>Đúng!</strong> ${escHtml(q.explanation)}`; }
       else {
         b.className = "q-box graded-err"; e.className = "explain-box show explain-err";
-        e.innerHTML = `❌ <strong>Đáp án: ${escHtml(q.options[q.correct])}</strong><br>💡 ${escHtml(q.explanation)}`;
+        e.innerHTML = `❌ <strong>Đáp án: ${escHtml(q.options[q.correct])}</strong><br>💡 ${escHtml(q.explanation)}${mistakeReasonPickerHtml(q.id)}`;
         wrong.push({ questionId: q.id, testId: focusMode.test.testId, partId: "listening_2", skillTag: q.skillTag, prompt: `[L2] ${q.question}`, userAnswer: v >= 0 ? q.options[v] : "(Trống)", correctAnswer: q.options[q.correct], explanation: q.explanation });
       }
     });
@@ -23804,7 +24176,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         inp.style.borderColor = "var(--rose)"; b.innerHTML = ` <span class="badge badge-rose">Đúng: ${escHtml(n.displayAnswer || n.answers[0])}</span>`;
         wrong.push({ questionId: n.id, testId: focusMode.test.testId, partId: "listening_3", skillTag: n.skillTag, prompt: `[L3] ${n.line}`, userAnswer: v || "(Trống)", correctAnswer: n.displayAnswer || n.answers[0], explanation: n.explanation });
       }
-      html += `<div class="explain-box show ${ok ? "explain-ok" : "explain-err"}" style="margin-bottom:0.45rem;"><strong>Ô (${n.gapNum}) — Đáp án: ${escHtml(n.displayAnswer || n.answers[0])}</strong> ${ok ? "✅" : "❌"}<br>💡 ${escHtml(n.explanation)}</div>`;
+      html += `<div class="explain-box show ${ok ? "explain-ok" : "explain-err"}" style="margin-bottom:0.45rem;"><strong>Ô (${n.gapNum}) — Đáp án: ${escHtml(n.displayAnswer || n.answers[0])}</strong> ${ok ? "✅" : "❌"}<br>💡 ${escHtml(n.explanation)}${ok ? "" : mistakeReasonPickerHtml(n.id)}</div>`;
     });
     document.getElementById("l3-exps").innerHTML = html;
     finishObjectivePart("listening_3", "listening", raw, p3.notes.length, wrong, "l3-res");
@@ -23860,7 +24232,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       if (v === q.correct) { raw++; b.className = "q-box graded-ok"; e.className = "explain-box show explain-ok"; e.innerHTML = `✅ <strong>Đúng!</strong> ${escHtml(q.explanation)}`; }
       else {
         b.className = "q-box graded-err"; e.className = "explain-box show explain-err";
-        e.innerHTML = `❌ <strong>Đáp án: ${escHtml(q.options[q.correct])}</strong><br>💡 ${escHtml(q.explanation)}`;
+        e.innerHTML = `❌ <strong>Đáp án: ${escHtml(q.options[q.correct])}</strong><br>💡 ${escHtml(q.explanation)}${mistakeReasonPickerHtml(q.id)}`;
         wrong.push({ questionId: q.id, testId: focusMode.test.testId, partId: "listening_4", skillTag: q.skillTag, prompt: `[L4] ${q.question}`, userAnswer: v >= 0 ? q.options[v] : "(Trống)", correctAnswer: q.options[q.correct], explanation: q.explanation });
       }
     });
@@ -24126,8 +24498,12 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           <button class="btn btn-outline btn-sm" onclick="exitFocusExercise()">◀ Quay lại</button>
           <strong style="font-family:var(--font-head); font-size:1.05rem; color:var(--rose);">🔧 ${escHtml(title)} (${items.length} câu)</strong>
         </div>
-        <span style="font-family:monospace; font-weight:800;">⏱️ <span id="focus-clock">00:00</span></span>
+        <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+          ${focusNoteButtonHtml()}
+          <span style="font-family:monospace; font-weight:800;">⏱️ <span id="focus-clock">00:00</span></span>
+        </div>
       </div>
+      ${focusNoteDrawerHtml()}
       ${linkedIds.length ? `<div class="callout callout-amber" style="margin-top:0;">🎯 Đạt <strong>≥ 80%</strong> gói này để chuyển <strong>${linkedIds.length} lỗi sai</strong> sang trạng thái <strong>✅ Đã khắc phục</strong>!</div>` : ""}
       ${items.map((en, i) => renderRemCard(en, i)).join("")}
       <button class="btn btn-emerald btn-lg" onclick="gradeFocusRemedial()">✅ Nộp bài & Chấm điểm</button>
@@ -24238,8 +24614,10 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       if (ok) { raw++; b.className = "q-box graded-ok"; e.className = "explain-box show explain-ok"; e.innerHTML = `✅ <strong>Đúng!</strong> ${escHtml(data.explanation)}`; }
       else {
         b.className = "q-box graded-err"; e.className = "explain-box show explain-err";
-        e.innerHTML = `❌ <strong>Đáp án đúng: ${escHtml(rAns)}</strong><br>💡 ${escHtml(data.explanation)}`;
-        wrong.push({ questionId: data.id, partId: (data.partIds && data.partIds[0]) || "remedial", skillTag: (data.skillTags && data.skillTags[0]) || "R1_NOTICE_PARAPHRASE", prompt: data.sentence || data.sourceText || data.notePrompt || data.prompt, userAnswer: uAns || "(Trống)", correctAnswer: rAns, explanation: data.explanation });
+        const remNoteTxt = `Cần ôn lại: ${rAns} — ${data.explanation || ""}`;
+        const remPart = (data.partIds && data.partIds[0]) || "remedial";
+        e.innerHTML = `❌ <strong>Đáp án đúng: ${escHtml(rAns)}</strong><br>💡 ${escHtml(data.explanation)}<div style="margin-top:0.4rem;"><button type="button" class="btn btn-outline btn-sm" style="padding:0.16rem 0.5rem; font-size:0.73rem;" onclick="quickSaveRemedialNote('${jsStrAttr(remNoteTxt)}','${jsStrAttr(remPart)}')">📝 Lưu vào Sổ Ghi Chú</button></div>`;
+        wrong.push({ questionId: data.id, partId: remPart, skillTag: (data.skillTags && data.skillTags[0]) || "R1_NOTICE_PARAPHRASE", prompt: data.sentence || data.sourceText || data.notePrompt || data.prompt, userAnswer: uAns || "(Trống)", correctAnswer: rAns, explanation: data.explanation });
       }
     });
 
@@ -24343,8 +24721,12 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           <button class="btn btn-outline btn-sm" onclick="exitFocusExercise()">◀ Quay lại</button>
           <strong style="font-family:var(--font-head); font-size:1.05rem; color:var(--purple);">📘 ${escHtml(fm.title)}</strong>
         </div>
-        <span style="font-family:monospace; font-weight:800; background:var(--card-sub); padding:0.3rem 0.65rem; border-radius:8px; border:1px solid var(--border);">⏱️ <span id="focus-clock">20:00</span></span>
+        <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+          ${focusNoteButtonHtml()}
+          <span style="font-family:monospace; font-weight:800; background:var(--card-sub); padding:0.3rem 0.65rem; border-radius:8px; border:1px solid var(--border);">⏱️ <span id="focus-clock">20:00</span></span>
+        </div>
       </div>
+      ${focusNoteDrawerHtml()}
 
       <div class="callout" style="margin-top:0;">🎯 ${escHtml(fm.subtitle)}</div>
 
@@ -25031,6 +25413,69 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         </div>
       </div>
 
+      ${(() => {
+        const ins = computeImprovementInsights();
+        return `
+          <div class="card" style="border-left:4px solid var(--amber);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+              <h3 style="margin:0; color:var(--primary);">🎯 Tổng hợp Lỗi sai, Ghi chú &amp; Cần cải thiện gì</h3>
+              <button class="btn btn-outline btn-sm" onclick="switchTab('mistakes')">📒 Mở toàn bộ Sổ Lỗi &amp; Ghi chú ▶</button>
+            </div>
+            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.65rem;">
+              <span class="badge badge-rose">🧠 Chưa biết: ${ins.reasons["Chưa biết"]}</span>
+              <span class="badge badge-amber">👀 Đọc nhầm: ${ins.reasons["Đọc nhầm"]}</span>
+              <span class="badge badge-merit">⚡ Làm vội: ${ins.reasons["Làm vội"]}</span>
+              <span class="badge badge-purple">📝 Ghi chú mở: ${ins.openNotes.length}</span>
+              ${ins.weakVocab.length ? `<span class="badge badge-rose">🔤 Từ hay quên: ${ins.weakVocab.length}</span>` : ""}
+            </div>
+            <div class="callout" style="margin-top:0; font-size:0.82rem;">${ins.reasonAdvice}</div>
+
+            ${ins.topSkills.length ? `
+              <div style="margin-top:0.65rem;">
+                <strong style="font-size:0.84rem; color:var(--rose);">⚠️ Top điểm yếu cần cải thiện ưu tiên:</strong>
+                <div style="display:flex; flex-direction:column; gap:0.4rem; margin-top:0.35rem;">
+                  ${ins.topSkills.slice(0, 3).map((sk, i) => `
+                    <div class="card-soft" style="margin:0; padding:0.55rem 0.8rem; border-left:3px solid var(--rose); font-size:0.82rem;">
+                      <strong>#${i + 1} ${escHtml(sk.nameVi)}</strong> (${sk.pendingCount} câu · ${sk.totalWrong} lần sai)
+                      <div class="muted" style="font-size:0.77rem;">💡 ${escHtml(sk.trapTip)}</div>
+                    </div>`).join("")}
+                </div>
+              </div>` : ""}
+
+            ${ins.notedMistakes.length ? `
+              <div style="margin-top:0.7rem;">
+                <strong style="font-size:0.84rem; color:var(--primary);">✏️ Tự rút kinh nghiệm của Louis trên câu sai (${ins.notedMistakes.length}):</strong>
+                <div style="display:flex; flex-direction:column; gap:0.35rem; margin-top:0.35rem;">
+                  ${ins.notedMistakes.slice(0, 5).map(m => `
+                    <div class="card-soft" style="margin:0; padding:0.5rem 0.75rem; font-size:0.8rem; border-left:3px solid var(--amber);">
+                      <span class="badge badge-pass" style="margin-right:0.3rem;">${window.LOUIS_PART_META[m.partId]?.short || m.partId}</span>
+                      <strong>"${escHtml(m.note)}"</strong>
+                      <div class="muted" style="font-size:0.75rem;">Câu: ${escHtml((m.prompt || "").slice(0, 80))} · Đáp án: ${escHtml(m.correctAnswer)}</div>
+                    </div>`).join("")}
+                </div>
+              </div>` : ""}
+
+            <div style="margin-top:0.75rem; padding-top:0.65rem; border-top:1px dashed var(--border);">
+              <strong style="font-size:0.84rem; color:var(--primary);">📝 Ghi chú trong lúc làm bài (${ins.openNotes.length} chưa xong):</strong>
+              ${ins.openNotes.length ? `
+                <div style="display:flex; flex-direction:column; gap:0.35rem; margin:0.4rem 0 0.6rem;">
+                  ${ins.openNotes.slice(0, 6).map(n => {
+                    const cm = NOTE_CATEGORIES[n.category] || NOTE_CATEGORIES.tip;
+                    return `<div class="card-soft" style="margin:0; padding:0.5rem 0.75rem; display:flex; justify-content:space-between; align-items:center; gap:0.4rem; font-size:0.8rem;">
+                      <div><span class="badge ${cm.badge}" style="margin-right:0.3rem;">${cm.icon} ${cm.label}</span><strong>${escHtml(n.text)}</strong> <span class="muted">(${escHtml(n.context)})</span></div>
+                      <button class="btn btn-outline btn-sm" style="padding:0.14rem 0.45rem; font-size:0.72rem;" onclick="toggleNoteResolved('${jsStrAttr(n.id)}','parent')">✅ Xong</button>
+                    </div>`;
+                  }).join("")}
+                </div>` : `<div class="muted" style="font-size:0.79rem; margin:0.3rem 0 0.5rem;">Chưa có ghi chú đang mở nào.</div>`}
+              <div style="display:flex; gap:0.4rem; flex-wrap:wrap;" class="no-print">
+                <input type="hidden" id="p-study-note-cat" value="parent">
+                <input id="p-study-note-inp" type="text" style="flex:1; min-width:210px; font-size:0.82rem;" placeholder="👨‍👩‍👦 Bố/Mẹ thêm ghi chú dặn dò cần cải thiện cho Louis..." onkeydown="if(event.key==='Enter') addStudyNote('p-study-note-inp','p-study-note-cat','Bố Mẹ dặn dò','','parent')">
+                <button class="btn btn-sm" onclick="addStudyNote('p-study-note-inp','p-study-note-cat','Bố Mẹ dặn dò','','parent')">📝 Gửi vào Sổ Ghi Chú</button>
+              </div>
+            </div>
+          </div>`;
+      })()}
+
       <details class="clean-fold">
         <summary>📊 Xem Biểu đồ tiến bộ, Lịch 28 ngày &amp; Độ chính xác 10 phần</summary>
         <div class="grid-2" style="margin-top:0.85rem;">
@@ -25102,8 +25547,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (l.essayText) h += `<div class="card-soft" style="white-space:pre-wrap;">${escHtml(l.essayText)}</div>`;
     else if (l.wrongItems && l.wrongItems.length) {
       h += l.wrongItems.map((w, i) => {
-        const rsn = appState.mistakeBank[w.questionId]?.reason;
-        return `<div class="card-soft" style="border-left:4px solid var(--rose);"><strong>${i + 1}. ${escHtml(w.prompt)}</strong> ${rsn ? `<span class="badge badge-amber">${escHtml(rsn)}</span>` : ""}<div style="font-size:0.82rem; margin:0.2rem 0;"><span style="color:var(--rose);">Con chọn: ${escHtml(w.userAnswer)}</span> · <span style="color:var(--emerald); font-weight:800;">Đúng: ${escHtml(w.correctAnswer)}</span></div><div class="muted" style="font-size:0.79rem;">💡 ${escHtml(w.explanation || "")}</div></div>`;
+        const mb = appState.mistakeBank[w.questionId] || {};
+        const rsn = mb.reason, nt = mb.note;
+        return `<div class="card-soft" style="border-left:4px solid var(--rose);"><strong>${i + 1}. ${escHtml(w.prompt)}</strong> ${rsn ? `<span class="badge badge-amber">${escHtml(rsn)}</span>` : ""}<div style="font-size:0.82rem; margin:0.2rem 0;"><span style="color:var(--rose);">Con chọn: ${escHtml(w.userAnswer)}</span> · <span style="color:var(--emerald); font-weight:800;">Đúng: ${escHtml(w.correctAnswer)}</span></div><div class="muted" style="font-size:0.79rem;">💡 ${escHtml(w.explanation || "")}</div>${nt ? `<div style="font-size:0.79rem; margin-top:0.25rem; color:var(--primary); font-weight:700;">📝 Ghi chú Louis: "${escHtml(nt)}"</div>` : ""}</div>`;
       }).join("");
     } else h += `<div class="callout callout-emerald">🏆 Không có câu nào sai!</div>`;
     document.getElementById("detail-modal-body").innerHTML = h;
@@ -25113,14 +25559,17 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   window.copyZaloReport = function (forceToday) {
     const targetDate = forceToday ? getTodayStr() : parentDate;
     const sc = computeLiveScores(), logs = appState.dailyLogs.filter(l => l.date === targetDate);
+    const ins = computeImprovementInsights();
     const mins = Math.round(logs.reduce((s, l) => s + (l.durationSec || 0), 0) / 60);
     const syncUrl = buildSyncUrl();
+    const focusArea = ins.topSkills[0] ? `${ins.topSkills[0].nameVi} (${ins.topSkills[0].pendingCount} câu)` : "Ổn định";
     const txt = [
       `📊 BÁO CÁO PET B1 — LOUIS (${formatDateVi(targetDate)})`,
       `⏱️ Đã học: ${logs.length} bài (~${mins} phút) | Lộ trình: ${Object.keys(appState.completedDays).length}/60 ngày`,
       `🎯 Điểm ước tính: ${sc.overall}/170 (Mốc 06/09: 138)`,
       `   • Nghe: ${sc.listening} (cũ 129) | Đọc: ${sc.reading} (cũ 131) | Viết: ${sc.writing} | Nói: ${sc.speaking}`,
-      `🔧 Lỗi đang sửa: ${getPendingMistakes().length} | Đã khắc phục: ${getMasteredMistakes().length}`
+      `🔧 Lỗi đang sửa: ${getPendingMistakes().length} | Đã khắc phục: ${getMasteredMistakes().length} | Ghi chú mở: ${ins.openNotes.length}`,
+      `📌 Cần cải thiện ưu tiên: ${focusArea}`
     ].concat(logs.map(l => `   - ${l.title}: ${l.max ? `${l.raw}/${l.max}` : ""}${l.scale ? ` (~${l.scale})` : ""}`))
      .concat([``, `🔗 Bấm link này để đồng bộ kết quả sang máy Bố Mẹ:`, syncUrl]).join("\n");
     if (navigator.clipboard && navigator.clipboard.writeText) {
