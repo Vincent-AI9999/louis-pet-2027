@@ -22873,7 +22873,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
             <button class="btn ${isDayDone ? "btn-outline" : "btn-emerald"}" onclick="toggleDayComplete(${dayObj.day})">
               ${isDayDone ? "↩ Bỏ xong Ngày " + dayObj.day : "✅ Xong Ngày " + dayObj.day + "!"}
             </button>
-            <button class="btn" onclick="copyZaloReport(true)" title="Copy tóm tắt hôm nay + link đồng bộ 1 chạm sang điện thoại Bố Mẹ">📤 Gửi Bố Mẹ (Zalo)</button>
+            <button class="btn" onclick="copyZaloReport(true)" title="Copy báo cáo ngắn gọn hôm nay để dán gửi Zalo cho Bố Mẹ">📤 Gửi Bố Mẹ (Zalo)</button>
           </div>
         </div>
       </div>
@@ -25362,7 +25362,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
             ${getCloudSyncUrl()
               ? `<span id="parent-cloud-pill" class="badge badge-emerald" style="align-self:center;">☁️ Google Sheets${cloudLastSyncAt ? ` · ${formatTimeShort(cloudLastSyncAt)}` : ": Đã bật"}</span>`
               : `<button class="btn btn-outline btn-sm" onclick="openSettingsModal()">☁️ Gắn Google Sheets</button>`}
-            <button class="btn btn-sm" onclick="copyZaloReport(false)">📋 Copy gửi Zalo</button>
+            <button class="btn btn-sm" onclick="copyZaloReport(false)">📋 Báo cáo Zalo</button>
+            <button class="btn btn-outline btn-sm" onclick="copySyncLinkOnly()" title="Copy riêng đường link chuyển dữ liệu sang máy khác (nếu chưa bật Google Sheets)">🔗 Link đồng bộ</button>
             <button class="btn btn-outline btn-sm" onclick="window.print()">🖨️ In</button>
             <button class="btn btn-outline btn-sm" onclick="exportBackup()">💾 Xuất Backup</button>
             <label class="btn btn-outline btn-sm" style="margin:0;">📂 Nhập Backup<input type="file" accept=".json" style="display:none;" onchange="importBackup(this)"></label>
@@ -25374,7 +25375,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
             <strong>${dayLogs.length ? "✅" : "⏳"} Ngày ${formatDateVi(parentDate)}:</strong>
             ${dayLogs.length
               ? `Louis đã làm <strong>${dayLogs.length} bài</strong> (~${Math.max(1, totalMin)} phút)${checkin ? " · Bố Mẹ đã ký ✅" : " · Chờ Bố Mẹ xác nhận"}`
-              : `Chưa có bài nộp nào trên máy này.<div class="muted" style="font-size:0.79rem; margin-top:0.25rem;">💡 Nếu Louis vừa làm trên <strong>điện thoại/iPad khác</strong>, bảo con bấm <strong>📤 Gửi Bố Mẹ (Zalo)</strong> rồi Bố/Mẹ bấm vào link đó để cập nhật ngay sang máy này!</div>`}
+              : `Chưa có bài nộp nào trên máy này.<div class="muted" style="font-size:0.79rem; margin-top:0.25rem;">💡 Nếu Louis học trên <strong>điện thoại/iPad khác</strong>, hãy bấm <strong>☁️ Gắn Google Sheets</strong> ở trên để tự đồng bộ (hoặc trên máy Louis vào tab Bố Mẹ bấm <strong>🔗 Link đồng bộ</strong>).</div>`}
           </div>
           <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
             <label style="font-size:0.78rem; font-weight:700;">Xem ngày: <input type="date" value="${parentDate}" onchange="pickParentDate(this.value)" style="padding:0.25rem 0.45rem; font-size:0.8rem;"></label>
@@ -25561,21 +25562,40 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const sc = computeLiveScores(), logs = appState.dailyLogs.filter(l => l.date === targetDate);
     const ins = computeImprovementInsights();
     const mins = Math.round(logs.reduce((s, l) => s + (l.durationSec || 0), 0) / 60);
-    const syncUrl = buildSyncUrl();
     const focusArea = ins.topSkills[0] ? `${ins.topSkills[0].nameVi} (${ins.topSkills[0].pendingCount} câu)` : "Ổn định";
-    const txt = [
+    const lines = [
       `📊 BÁO CÁO PET B1 — LOUIS (${formatDateVi(targetDate)})`,
-      `⏱️ Đã học: ${logs.length} bài (~${mins} phút) | Lộ trình: ${Object.keys(appState.completedDays).length}/60 ngày`,
-      `🎯 Điểm ước tính: ${sc.overall}/170 (Mốc 06/09: 138)`,
-      `   • Nghe: ${sc.listening} (cũ 129) | Đọc: ${sc.reading} (cũ 131) | Viết: ${sc.writing} | Nói: ${sc.speaking}`,
-      `🔧 Lỗi đang sửa: ${getPendingMistakes().length} | Đã khắc phục: ${getMasteredMistakes().length} | Ghi chú mở: ${ins.openNotes.length}`,
-      `📌 Cần cải thiện ưu tiên: ${focusArea}`
-    ].concat(logs.map(l => `   - ${l.title}: ${l.max ? `${l.raw}/${l.max}` : ""}${l.scale ? ` (~${l.scale})` : ""}`))
-     .concat([``, `🔗 Bấm link này để đồng bộ kết quả sang máy Bố Mẹ:`, syncUrl]).join("\n");
+      `✅ Tiến độ: ${Object.keys(appState.completedDays).length}/60 ngày | Hôm nay: ${logs.length} bài (~${Math.max(logs.length ? 1 : 0, mins)} phút)`,
+      `🎯 Điểm ước tính: ${sc.overall}/170 (Mốc cũ: 138)`,
+      `   • Nghe: ${sc.listening} | Đọc: ${sc.reading} | Viết: ${sc.writing} | Nói: ${sc.speaking}`,
+      `🔧 Lỗi đang sửa: ${getPendingMistakes().length} | Đã xong: ${getMasteredMistakes().length} | Từ thuộc: ${(appState.masteredVocab || []).length}`
+    ];
+    if (logs.length) {
+      lines.push(`📋 Chi tiết bài làm:`);
+      logs.forEach(l => {
+        lines.push(`   • ${l.title}: ${l.max ? `${l.raw}/${l.max}` : "Xong"}${l.scale ? ` (~${l.scale})` : ""}`);
+      });
+    }
+    lines.push(`📌 Cần cải thiện ưu tiên: ${focusArea}`);
+    if (ins.openNotes.length) {
+      lines.push(`📝 Ghi chú cần nhớ (${ins.openNotes.length}): ${ins.openNotes.slice(0, 2).map(n => n.text).join(" | ")}`);
+    }
+    if (getCloudSyncUrl()) {
+      lines.push(`☁️ Đã tự đồng bộ lên Google Sheets.`);
+    }
+    const txt = lines.join("\n");
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(() => showToast("📤 Đã copy Báo cáo + Link đồng bộ 1 chạm — dán gửi Zalo cho Bố Mẹ!", "#059669"));
+      navigator.clipboard.writeText(txt).then(() => showToast("📤 Đã copy Báo cáo gọn đẹp — dán gửi Zalo cho Bố Mẹ nhé!", "#059669"));
     } else {
-      prompt("Copy báo cáo & link gửi Zalo:", txt);
+      prompt("Copy báo cáo gửi Zalo:", txt);
+    }
+  };
+  window.copySyncLinkOnly = function () {
+    const syncUrl = buildSyncUrl();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(syncUrl).then(() => showToast("🔗 Đã copy riêng Link đồng bộ — gửi qua Zalo để Bố Mẹ bấm mở!", "#2563eb"));
+    } else {
+      prompt("Copy link đồng bộ sang máy khác:", syncUrl);
     }
   };
   window.exportBackup = function () {
