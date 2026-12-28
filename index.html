@@ -22118,6 +22118,11 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const cvMap = {};
     (appState.customVocab || []).concat(remoteSt.customVocab || []).forEach(c => { if (c && c.word) cvMap[c.word] = c; });
     appState.customVocab = Object.values(cvMap);
+    if (remoteSt.familyHub && typeof remoteSt.familyHub === "object") {
+      if (!appState.familyHub || (remoteSt.familyHub.updatedAt || 0) >= (appState.familyHub.updatedAt || 0)) {
+        appState.familyHub = remoteSt.familyHub;
+      }
+    }
 
     const afterSig = JSON.stringify({
       d: Object.keys(appState.completedDays || {}).length,
