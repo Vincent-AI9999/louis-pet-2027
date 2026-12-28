@@ -21677,7 +21677,10 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   "use strict";
 
   const STORAGE_KEY = "louis_pet_2027_state_v1";
-  const DEFAULT_CLOUD_SYNC_URL = ""; // Gắn link Google Apps Script Web App (/exec) vào đây để mọi máy tự động kết nối!
+  const SUPABASE_SYNC_URL = "https://ahkmkgjojlpmnsdlqstw.supabase.co/rest/v1/pet_sync_state";
+  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_jPl5up8sLlS1ePHgiHBfxg_QyVMestH";
+  const SUPABASE_PROFILE_KEY = "louis_pet_2027_v1_9f4c2a8b";
+  const DEFAULT_CLOUD_SYNC_URL = ""; // Tùy chọn thêm Google Sheets Web App (/exec) nếu muốn
   const CLOUD_SYNC_KEY = "louis-pet-2027-sync";
 
   const safeStorage = {
@@ -21993,6 +21996,26 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     return /^https:\/\/script\.google\.com\/macros\/s\/.+/.test(u) ? u : "";
   }
 
+  function hasSupabaseSync() {
+    return !!(SUPABASE_SYNC_URL && SUPABASE_PUBLISHABLE_KEY && SUPABASE_PROFILE_KEY);
+  }
+
+  function hasCloudSync() {
+    return hasSupabaseSync() || !!getCloudSyncUrl();
+  }
+
+  function countLocalRecords(st) {
+    if (!st || typeof st !== "object") return 0;
+    return (st.dailyLogs || []).length
+      + Object.keys(st.completedDays || {}).length
+      + Object.keys(st.examPartResults || {}).length
+      + Object.keys(st.tt5Results || {}).length
+      + Object.keys(st.parentCheckins || {}).length
+      + (st.studyNotes || []).length
+      + Object.keys(st.mistakeBank || {}).length
+      + (st.masteredVocab || []).length;
+  }
+
   function mergeRemoteIntoLocal(remoteSt) {
     if (!remoteSt || typeof remoteSt !== "object") return false;
     const beforeSig = JSON.stringify({
@@ -22120,12 +22143,68 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     else if (currentTab === "practice" && !(vocabMode === "quiz" && activeVQ && !activeVQ.graded)) renderPracticeView();
   }
 
+  function updateCloudPillUi() {
+    const stEl = document.getElementById("parent-cloud-pill");
+    if (stEl && cloudLastSyncAt) {
+      stEl.textContent = `☁️ Cloud Supabase · ${formatTimeShort(cloudLastSyncAt)}`;
+    }
+  }
+
   function pushCloudState() {
-    const url = getCloudSyncUrl();
-    if (!url || typeof fetch !== "function") return Promise.resolve(false);
+    if (!hasCloudSync() || typeof fetch !== "function") return Promise.resolve(false);
+    const gsUrl = getCloudSyncUrl();
+    if (hasSupabaseSync() && !gsUrl) {
+      cloudBusy = true;
+      const getEndpoint = `${SUPABASE_SYNC_URL}?profile_key=eq.${encodeURIComponent(SUPABASE_PROFILE_KEY)}&select=state_json,updated_ms`;
+      return fetch(getEndpoint, { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } })
+        .then(r => r.ok ? r.json() : [])
+        .then(rows => {
+          const remoteSt = (Array.isArray(rows) && rows[0] && rows[0].state_json) ? rows[0].state_json : null;
+          const gotRemoteNews = remoteSt ? mergeRemoteIntoLocal(remoteSt) : false;
+          const nowMs = Math.max(Date.now(), appState.updatedAt || 0);
+          appState.updatedAt = nowMs;
+          const stateToSave = Object.assign({}, appState);
+          return fetch(SUPABASE_SYNC_URL, {
+            method: "POST",
+            headers: {
+              apikey: SUPABASE_PUBLISHABLE_KEY,
+              "Content-Type": "application/json",
+              Prefer: "resolution=merge-duplicates"
+            },
+            body: JSON.stringify({
+              profile_key: SUPABASE_PROFILE_KEY,
+              state_json: stateToSave,
+              updated_ms: nowMs,
+              updated_at: new Date(nowMs).toISOString()
+            })
+          }).then(r2 => {
+            cloudBusy = false;
+            if (r2.ok) {
+              cloudLastSyncAt = Date.now();
+              cloudLastError = "";
+              if (gotRemoteNews) {
+                saveState(true);
+                refreshActiveNonFocusView();
+              } else {
+                safeStorage.set(STORAGE_KEY, JSON.stringify(appState));
+                updateCloudPillUi();
+              }
+              return true;
+            }
+            cloudLastError = `HTTP ${r2.status}`;
+            return false;
+          });
+        })
+        .catch(err => {
+          cloudBusy = false;
+          cloudLastError = String((err && err.message) || err);
+          return false;
+        });
+    }
+
     cloudBusy = true;
     const payload = { key: CLOUD_SYNC_KEY, state: appState, scores: computeLiveScores() };
-    return fetch(url, {
+    return fetch(gsUrl, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(payload)
@@ -22140,8 +22219,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
             saveState(true);
             refreshActiveNonFocusView();
           } else {
-            const stEl = document.getElementById("parent-cloud-pill");
-            if (stEl) stEl.textContent = `☁️ Google Sheets: Đã đồng bộ lúc ${formatTimeShort(cloudLastSyncAt)}`;
+            updateCloudPillUi();
           }
           return true;
         }
@@ -22150,31 +22228,70 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       })
       .catch(err => {
         cloudBusy = false;
-        cloudLastError = String(err && err.message || err);
+        cloudLastError = String((err && err.message) || err);
         return false;
       });
   }
 
   function scheduleCloudPush() {
-    if (!getCloudSyncUrl()) return;
+    if (!hasCloudSync()) return;
     clearTimeout(cloudPushTimer);
-    cloudPushTimer = setTimeout(() => { pushCloudState(); }, 650);
+    cloudPushTimer = setTimeout(() => { pushCloudState(); }, 600);
   }
 
   function pullCloudState(isManual) {
-    const url = getCloudSyncUrl();
-    if (!url || typeof fetch !== "function" || cloudBusy) return Promise.resolve(false);
+    if (!hasCloudSync() || typeof fetch !== "function" || cloudBusy) return Promise.resolve(false);
+    const gsUrl = getCloudSyncUrl();
+    if (hasSupabaseSync() && !gsUrl) {
+      cloudBusy = true;
+      const getEndpoint = `${SUPABASE_SYNC_URL}?profile_key=eq.${encodeURIComponent(SUPABASE_PROFILE_KEY)}&select=state_json,updated_ms`;
+      return fetch(getEndpoint, { cache: "no-store", headers: { apikey: SUPABASE_PUBLISHABLE_KEY } })
+        .then(r => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then(rows => {
+          cloudBusy = false;
+          cloudLastSyncAt = Date.now();
+          cloudLastError = "";
+          const remoteSt = (Array.isArray(rows) && rows[0] && rows[0].state_json && Object.keys(rows[0].state_json).length) ? rows[0].state_json : null;
+          const localCnt = countLocalRecords(appState);
+          const remoteCnt = countLocalRecords(remoteSt);
+          const changed = remoteSt ? mergeRemoteIntoLocal(remoteSt) : false;
+          if (changed) {
+            saveState(true);
+            refreshActiveNonFocusView();
+            showToast("☁️ Đã tự động cập nhật kết quả học mới nhất của Louis!", "#059669");
+          } else if (isManual) {
+            refreshActiveNonFocusView();
+            showToast("☁️ Đã đồng bộ Cloud Supabase — dữ liệu là bản mới nhất!", "#2563eb");
+          } else {
+            updateCloudPillUi();
+          }
+          if (localCnt > remoteCnt || (!remoteSt && localCnt > 0)) {
+            scheduleCloudPush();
+          }
+          return true;
+        })
+        .catch(err => {
+          cloudBusy = false;
+          cloudLastError = String((err && err.message) || err);
+          if (isManual) showToast("⚠️ Lỗi mạng khi đồng bộ Cloud — thử lại sau vài giây nhé!", "#dc2626");
+          return false;
+        });
+    }
+
     cloudBusy = true;
-    const sep = url.includes("?") ? "&" : "?";
-    return fetch(`${url}${sep}key=${encodeURIComponent(CLOUD_SYNC_KEY)}&t=${Date.now()}`)
+    const sep = gsUrl.includes("?") ? "&" : "?";
+    return fetch(`${gsUrl}${sep}key=${encodeURIComponent(CLOUD_SYNC_KEY)}&t=${Date.now()}`)
       .then(r => r.json())
       .then(data => {
         cloudBusy = false;
         if (data && data.ok) {
           cloudLastSyncAt = Date.now();
           cloudLastError = "";
-          const localLogsCount = (appState.dailyLogs || []).length;
-          const remoteLogsCount = (data.state && data.state.dailyLogs) ? data.state.dailyLogs.length : 0;
+          const localCnt = countLocalRecords(appState);
+          const remoteCnt = countLocalRecords(data.state);
           const changed = data.state ? mergeRemoteIntoLocal(data.state) : false;
           if (changed) {
             saveState(true);
@@ -22182,21 +22299,21 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
             showToast("☁️ Đã tự động tải kết quả học mới nhất của Louis!", "#059669");
           } else if (isManual) {
             refreshActiveNonFocusView();
-            showToast("☁️ Dữ liệu đã là bản mới nhất trên Google Sheets!", "#2563eb");
+            showToast("☁️ Dữ liệu đã là bản mới nhất trên Cloud!", "#2563eb");
           }
-          if (localLogsCount > remoteLogsCount || (!data.state && localLogsCount > 0)) {
+          if (localCnt > remoteCnt || (!data.state && localCnt > 0)) {
             scheduleCloudPush();
           }
           return true;
         }
         cloudLastError = (data && data.error) || "Không đọc được Cloud";
-        if (isManual) showToast("⚠️ Không kết nối được Google Sheets — kiểm tra lại link!", "#dc2626");
+        if (isManual) showToast("⚠️ Không kết nối được Cloud — kiểm tra lại mạng!", "#dc2626");
         return false;
       })
       .catch(err => {
         cloudBusy = false;
-        cloudLastError = String(err && err.message || err);
-        if (isManual) showToast("⚠️ Lỗi mạng khi đồng bộ Google Sheets!", "#dc2626");
+        cloudLastError = String((err && err.message) || err);
+        if (isManual) showToast("⚠️ Lỗi mạng khi đồng bộ Cloud!", "#dc2626");
         return false;
       });
   }
@@ -22613,6 +22730,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       if (!parentDateUserPicked) parentDate = getTodayStr();
       refreshHeader();
       renderParentView();
+      if (hasCloudSync()) pullCloudState(false);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -22626,8 +22744,10 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (stEl) {
       const cur = getCloudSyncUrl();
       stEl.textContent = cur
-        ? (cloudLastSyncAt ? `✅ Đã kết nối · Đồng bộ gần nhất lúc ${formatTimeShort(cloudLastSyncAt)}` : "✅ Đã lưu link — đang sẵn sàng đồng bộ tự động.")
-        : "Chưa gắn link. Dán link Web App Google Sheets (/exec) vào ô trên rồi bấm Lưu.";
+        ? `✅ Đang đồng bộ Google Sheets${cloudLastSyncAt ? ` · lúc ${formatTimeShort(cloudLastSyncAt)}` : ""}`
+        : (hasSupabaseSync()
+            ? `✅ Đã bật sẵn Đồng bộ Đám mây tự động (Supabase)${cloudLastSyncAt ? ` · đồng bộ lúc ${formatTimeShort(cloudLastSyncAt)}` : ""}!`
+            : "Chưa gắn link đồng bộ.");
     }
     document.getElementById("settings-modal").classList.add("open");
   };
@@ -25366,9 +25486,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           </div>
           <div style="display:flex; gap:0.4rem; flex-wrap:wrap;" class="no-print">
             <button class="btn btn-outline btn-sm" onclick="refreshParentNow()">🔄 Làm mới</button>
-            ${getCloudSyncUrl()
-              ? `<span id="parent-cloud-pill" class="badge badge-emerald" style="align-self:center;">☁️ Google Sheets${cloudLastSyncAt ? ` · ${formatTimeShort(cloudLastSyncAt)}` : ": Đã bật"}</span>`
-              : `<button class="btn btn-outline btn-sm" onclick="openSettingsModal()">☁️ Gắn Google Sheets</button>`}
+            ${hasCloudSync()
+              ? `<span id="parent-cloud-pill" class="badge badge-emerald" style="align-self:center;">☁️ ${getCloudSyncUrl() ? "Google Sheets" : "Cloud Supabase"}${cloudLastSyncAt ? ` · ${formatTimeShort(cloudLastSyncAt)}` : " · Tự động"}</span>`
+              : `<button class="btn btn-outline btn-sm" onclick="openSettingsModal()">☁️ Gắn Cloud</button>`}
             <button class="btn btn-sm" onclick="copyZaloReport(false)">📋 Báo cáo Zalo</button>
             <button class="btn btn-outline btn-sm" onclick="copySyncLinkOnly()" title="Copy riêng đường link chuyển dữ liệu sang máy khác (nếu chưa bật Google Sheets)">🔗 Link đồng bộ</button>
             <button class="btn btn-outline btn-sm" onclick="window.print()">🖨️ In</button>
@@ -25385,7 +25505,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
                 ? `<strong>✅ Ngày ${formatDateVi(parentDate)}:</strong> Louis đã làm <strong>${dayLogs.length} bài</strong> (~${Math.max(1, totalMin)} phút)${checkin ? " · Bố Mẹ đã ký ✅" : " · Chờ Bố Mẹ xác nhận"}`
                 : recentAllLogs.length
                   ? `<strong>⏳ Hôm nay (${formatDateVi(parentDate)}) chưa có bài mới</strong> — Đang hiện sẵn <strong>${recentAllLogs.length} bài gần nhất</strong> từ các ngày trước (${studyDates.slice(0, 3).map(formatDateVi).join(", ")}) bên dưới!`
-                  : `<strong>⚠️ Trình duyệt này hiện có 0 bài làm được lưu.</strong><div class="muted" style="font-size:0.79rem; margin-top:0.25rem;">💡 Nếu Louis học trên <strong>điện thoại/iPad hoặc trình duyệt khác</strong>, dữ liệu vẫn đang nằm trên máy con vì <strong>chưa bật Google Sheets Cloud</strong>. Hãy bấm <strong>☁️ Gắn Google Sheets</strong> ở trên (hoặc trên máy con vào tab Bố Mẹ bấm <strong>🔗 Link đồng bộ</strong> gửi sang máy này).</div>`}
+                  : `<strong>☁️ Đã bật Đồng bộ Đám mây (Supabase) — Đang chờ dữ liệu đầu tiên từ máy Louis!</strong><div class="muted" style="font-size:0.79rem; margin-top:0.25rem;">💡 Chỉ cần mở (hoặc tải lại) trang web này <strong>1 lần trên điện thoại/iPad của Louis</strong> — toàn bộ bài các ngày cũ trên máy con sẽ <strong>tự động đẩy lên đây trong 2 giây</strong>!</div>`}
           </div>
           <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
             <label style="font-size:0.78rem; font-weight:700;">Xem ngày: <input type="date" value="${showAllMode ? today : parentDate}" onchange="pickParentDate(this.value)" style="padding:0.25rem 0.45rem; font-size:0.8rem;"></label>
@@ -25550,7 +25670,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (!parentDateUserPicked) parentDate = getTodayStr();
     refreshHeader();
     renderParentView();
-    if (getCloudSyncUrl()) {
+    if (hasCloudSync()) {
       pullCloudState(true);
     } else {
       showToast("🔄 Đã cập nhật dữ liệu mới nhất trên máy này!", "#2563eb");
@@ -25602,8 +25722,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (ins.openNotes.length) {
       lines.push(`📝 Ghi chú cần nhớ (${ins.openNotes.length}): ${ins.openNotes.slice(0, 2).map(n => n.text).join(" | ")}`);
     }
-    if (getCloudSyncUrl()) {
-      lines.push(`☁️ Đã tự đồng bộ lên Google Sheets.`);
+    if (hasCloudSync()) {
+      lines.push(`☁️ Đã tự đồng bộ lên Cloud — Bố Mẹ mở web là thấy chi tiết ngay!`);
     }
     const txt = lines.join("\n");
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -25706,19 +25826,19 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         refreshHeader();
         if (currentTab === "parent") { if (!parentDateUserPicked) parentDate = getTodayStr(); renderParentView(); }
         else if (currentTab === "today") renderTodayView();
-        if (getCloudSyncUrl()) pullCloudState(false);
+        if (hasCloudSync()) pullCloudState(false);
       }
     });
 
-    // Initial Google Sheets Cloud Sync + gentle 15s background polling
-    if (getCloudSyncUrl()) {
+    // Initial Supabase/Cloud Sync + fast 10s background auto-sync
+    if (hasCloudSync()) {
       pullCloudState(false);
     }
     setInterval(function () {
-      if (document.visibilityState === "visible" && !focusMode && getCloudSyncUrl()) {
+      if (document.visibilityState === "visible" && !focusMode && hasCloudSync()) {
         pullCloudState(false);
       }
-    }, 15000);
+    }, 10000);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
