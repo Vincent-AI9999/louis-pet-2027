@@ -25342,6 +25342,13 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const passedTt5 = TT5_WEEKS.filter(w => appState.tt5Results && appState.tt5Results[`w${w.week}_core`]?.passed).length;
     const passedVocabTopics = vocabTopics.filter((_, i) => isVocabTopicPassed(i)).length;
     const verifiedWords = (appState.masteredVocab || []).length;
+    const dateCounts = {};
+    appState.dailyLogs.forEach(l => { if (l.date) dateCounts[l.date] = (dateCounts[l.date] || 0) + 1; });
+    const studyDates = Object.keys(dateCounts).sort().reverse();
+    const recentAllLogs = appState.dailyLogs.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 15);
+    const showAllMode = parentDate === "__all__";
+    const activeLogs = showAllMode ? recentAllLogs : (dayLogs.length ? dayLogs : (!parentDateUserPicked && recentAllLogs.length ? recentAllLogs : []));
+    const showingFallbackRecent = !showAllMode && !dayLogs.length && !parentDateUserPicked && recentAllLogs.length > 0;
 
     const calCells = [];
     for (let off = 27; off >= 0; off--) {
@@ -25370,18 +25377,32 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           </div>
         </div>
 
-        <div class="callout ${dayLogs.length ? "callout-emerald" : "callout-amber"}" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.65rem;">
+        <div class="callout ${dayLogs.length || recentAllLogs.length ? "callout-emerald" : "callout-amber"}" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.65rem;">
           <div>
-            <strong>${dayLogs.length ? "✅" : "⏳"} Ngày ${formatDateVi(parentDate)}:</strong>
-            ${dayLogs.length
-              ? `Louis đã làm <strong>${dayLogs.length} bài</strong> (~${Math.max(1, totalMin)} phút)${checkin ? " · Bố Mẹ đã ký ✅" : " · Chờ Bố Mẹ xác nhận"}`
-              : `Chưa có bài nộp nào trên máy này.<div class="muted" style="font-size:0.79rem; margin-top:0.25rem;">💡 Nếu Louis học trên <strong>điện thoại/iPad khác</strong>, hãy bấm <strong>☁️ Gắn Google Sheets</strong> ở trên để tự đồng bộ (hoặc trên máy Louis vào tab Bố Mẹ bấm <strong>🔗 Link đồng bộ</strong>).</div>`}
+            ${showAllMode
+              ? `<strong>📚 Toàn bộ lịch sử học trên máy này:</strong> Tổng cộng <strong>${appState.dailyLogs.length} bài</strong> trong <strong>${studyDates.length} ngày</strong>.`
+              : dayLogs.length
+                ? `<strong>✅ Ngày ${formatDateVi(parentDate)}:</strong> Louis đã làm <strong>${dayLogs.length} bài</strong> (~${Math.max(1, totalMin)} phút)${checkin ? " · Bố Mẹ đã ký ✅" : " · Chờ Bố Mẹ xác nhận"}`
+                : recentAllLogs.length
+                  ? `<strong>⏳ Hôm nay (${formatDateVi(parentDate)}) chưa có bài mới</strong> — Đang hiện sẵn <strong>${recentAllLogs.length} bài gần nhất</strong> từ các ngày trước (${studyDates.slice(0, 3).map(formatDateVi).join(", ")}) bên dưới!`
+                  : `<strong>⚠️ Trình duyệt này hiện có 0 bài làm được lưu.</strong><div class="muted" style="font-size:0.79rem; margin-top:0.25rem;">💡 Nếu Louis học trên <strong>điện thoại/iPad hoặc trình duyệt khác</strong>, dữ liệu vẫn đang nằm trên máy con vì <strong>chưa bật Google Sheets Cloud</strong>. Hãy bấm <strong>☁️ Gắn Google Sheets</strong> ở trên (hoặc trên máy con vào tab Bố Mẹ bấm <strong>🔗 Link đồng bộ</strong> gửi sang máy này).</div>`}
           </div>
           <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-            <label style="font-size:0.78rem; font-weight:700;">Xem ngày: <input type="date" value="${parentDate}" onchange="pickParentDate(this.value)" style="padding:0.25rem 0.45rem; font-size:0.8rem;"></label>
+            <label style="font-size:0.78rem; font-weight:700;">Xem ngày: <input type="date" value="${showAllMode ? today : parentDate}" onchange="pickParentDate(this.value)" style="padding:0.25rem 0.45rem; font-size:0.8rem;"></label>
             <label style="font-size:0.78rem; font-weight:700;">Ngày thi: <input type="date" value="${appState.settings.examDate || "2027-03-20"}" onchange="setExamDate(this.value)" style="padding:0.25rem 0.45rem; font-size:0.8rem;"></label>
           </div>
         </div>
+
+        ${studyDates.length ? `
+          <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+            <span class="muted" style="font-size:0.77rem; font-weight:700;">📅 Các ngày đã học:</span>
+            <button class="btn btn-sm ${showAllMode || showingFallbackRecent ? "" : "btn-outline"}" style="padding:0.22rem 0.55rem; font-size:0.75rem;" onclick="pickParentDate('__all__')">Tất cả (${appState.dailyLogs.length} bài)</button>
+            ${studyDates.slice(0, 10).map(dt => `
+              <button class="btn btn-sm ${!showAllMode && !showingFallbackRecent && parentDate === dt ? "" : "btn-outline"}" style="padding:0.22rem 0.55rem; font-size:0.75rem;" onclick="pickParentDate('${dt}')">
+                ${formatDateVi(dt)} (${dateCounts[dt]}b${appState.parentCheckins[dt] ? " ✓" : ""})
+              </button>`).join("")}
+          </div>
+        ` : ""}
 
         <div class="grid-5">
           ${[["🎯 TỔNG", base.overall, sc.overall, 158, "var(--primary)"],["🎧 Nghe", base.listening, sc.listening, 155, sc.listening >= 140 ? "var(--emerald)" : "var(--rose)"],["📖 Đọc", base.reading, sc.reading, 155, sc.reading >= 140 ? "var(--emerald)" : "var(--rose)"],["✍️ Viết", base.writing, sc.writing, 158, "var(--emerald)"],["🗣️ Nói", base.speaking, sc.speaking, 162, "var(--emerald)"]].map(([l, b, c, t, col]) => `
@@ -25393,11 +25414,11 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       </div>
 
       <div class="card">
-        <h3>📋 Bài Louis đã làm ngày ${formatDateVi(parentDate)} (${dayLogs.length} phiên)</h3>
-        ${!dayLogs.length ? `<p class="muted">Chưa có bài làm trong ngày này.</p>` : `
-          <div class="table-wrap"><table><thead><tr><th>Giờ</th><th>Bài học</th><th>Điểm</th><th>Scale</th><th>Chi tiết</th></tr></thead><tbody>
-            ${dayLogs.map(l => `<tr>
-              <td>${formatTimeShort(l.ts)}</td>
+        <h3>📋 ${showAllMode ? `Tất cả bài Louis đã làm gần đây (${activeLogs.length}/${appState.dailyLogs.length} phiên)` : showingFallbackRecent ? `Các buổi học gần nhất của Louis (${activeLogs.length} phiên)` : `Bài Louis đã làm ngày ${formatDateVi(parentDate)} (${activeLogs.length} phiên)`}</h3>
+        ${!activeLogs.length ? `<p class="muted">Chưa có bài làm nào được ghi nhận trên trình duyệt này.</p>` : `
+          <div class="table-wrap"><table><thead><tr><th>${showAllMode || showingFallbackRecent ? "Ngày / Giờ" : "Giờ"}</th><th>Bài học</th><th>Điểm</th><th>Scale</th><th>Chi tiết</th></tr></thead><tbody>
+            ${activeLogs.map(l => `<tr>
+              <td>${showAllMode || showingFallbackRecent ? `<strong>${formatDateVi(l.date)}</strong> ${formatTimeShort(l.ts)}` : formatTimeShort(l.ts)}</td>
               <td><strong>${escHtml(l.title)}</strong></td>
               <td>${l.max ? `${l.raw}/${l.max}` : "-"}</td>
               <td>${l.scale || "-"}</td>
@@ -25405,7 +25426,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
             </tr>`).join("")}
           </tbody></table></div>`}
         <div class="card-soft" style="margin-top:0.85rem; background:var(--primary-soft); border-color:var(--primary-border);">
-          <strong style="color:var(--primary);">✍️ Xác nhận kiểm tra của Bố/Mẹ (${formatDateVi(parentDate)})</strong>
+          <strong style="color:var(--primary);">✍️ Xác nhận kiểm tra của Bố/Mẹ (${formatDateVi(showAllMode ? today : parentDate)})</strong>
           ${checkin ? `<div style="font-size:0.82rem; color:var(--emerald); font-weight:800; margin:0.3rem 0;">✅ Đã ký lúc ${formatTimeShort(checkin.signedAt)}: "${escHtml(checkin.note)}"</div>` : ""}
           <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.45rem;">
             <input id="p-note" type="text" style="flex:1; min-width:220px;" value="${escHtml(checkin ? checkin.note : "")}" placeholder="Nhận xét / dặn dò Louis...">
@@ -25537,8 +25558,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   };
   window.setExamDate = function (iso) { if (iso) { appState.settings.examDate = iso; saveState(); renderParentView(); } };
   window.signParent = function () {
-    appState.parentCheckins[parentDate] = { signedAt: Date.now(), note: document.getElementById("p-note")?.value.trim() || "Đã kiểm tra bài của Louis." };
-    saveState(); showToast(`✅ Đã ký xác nhận ngày ${formatDateVi(parentDate)}!`, "#059669"); renderParentView();
+    const signDate = parentDate === "__all__" ? getTodayStr() : parentDate;
+    appState.parentCheckins[signDate] = { signedAt: Date.now(), note: document.getElementById("p-note")?.value.trim() || "Đã kiểm tra bài của Louis." };
+    saveState(); showToast(`✅ Đã ký xác nhận ngày ${formatDateVi(signDate)}!`, "#059669"); renderParentView();
   };
   window.openLogDetail = function (id) {
     const l = appState.dailyLogs.find(x => x.id === id);
@@ -25558,7 +25580,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   };
   window.closeDetailModal = function () { document.getElementById("detail-modal").classList.remove("open"); };
   window.copyZaloReport = function (forceToday) {
-    const targetDate = forceToday ? getTodayStr() : parentDate;
+    const targetDate = (forceToday || parentDate === "__all__") ? getTodayStr() : parentDate;
     const sc = computeLiveScores(), logs = appState.dailyLogs.filter(l => l.date === targetDate);
     const ins = computeImprovementInsights();
     const mins = Math.round(logs.reduce((s, l) => s + (l.durationSec || 0), 0) / 60);
