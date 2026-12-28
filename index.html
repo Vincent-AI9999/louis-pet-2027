@@ -23194,6 +23194,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         </div>
       </div>
 
+      ${renderPetSummaryAndChartCard(computeLiveScores(), true)}
+
       <!-- GẬP GỌN LỊCH 60 NGÀY (Không làm rối màn hình chính) -->
       <details class="clean-fold">
         <summary>📅 Xem danh sách toàn bộ 60 ngày học (10 tuần)</summary>
@@ -25999,6 +26001,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
         </div>
       </div>
 
+      ${renderPetSummaryAndChartCard(sc, false)}
+
       <div class="card">
         <h3>📋 ${showAllMode ? `Tất cả bài Louis đã làm gần đây (${activeLogs.length}/${appState.dailyLogs.length} phiên)` : showingFallbackRecent ? `Các buổi học gần nhất của Louis (${activeLogs.length} phiên)` : `Bài Louis đã làm ngày ${formatDateVi(parentDate)} (${activeLogs.length} phiên)`}</h3>
         ${!activeLogs.length ? `<p class="muted">Chưa có bài làm nào được ghi nhận trên trình duyệt này.</p>` : `
@@ -26085,48 +26089,173 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       })()}
 
       <details class="clean-fold">
-        <summary>📊 Xem Biểu đồ tiến bộ, Lịch 28 ngày &amp; Độ chính xác 10 phần</summary>
-        <div class="grid-2" style="margin-top:0.85rem;">
-          <div class="card-soft" style="margin:0;"><h3>📈 Biểu đồ Điểm Scale</h3>${buildSvgChart(sc)}</div>
-          <div class="card-soft" style="margin:0;">
-            <h3>🗓️ Lịch học 28 ngày</h3>
-            <div class="cal-grid" style="margin-top:0.45rem;">
-              ${calCells.map(c => `<div class="cal-cell ${c.count ? "has-study" : ""} ${c.signed ? "has-signoff" : ""} ${c.isToday ? "is-today" : ""}" onclick="pickParentDate('${c.iso}')"><div>${c.day}</div><div style="font-size:0.65rem;">${c.count ? c.count + "b" : "·"}${c.signed ? "✓" : ""}</div></div>`).join("")}
-            </div>
-          </div>
-        </div>
-        <div class="grid-2" style="margin-top:0.85rem; gap:0.6rem;">
-          ${["listening_1","listening_2","listening_3","listening_4","reading_1","reading_2","reading_3","reading_4","reading_5","reading_6"].map(pid => {
-            const m = window.LOUIS_PART_META[pid], st = partAcc[pid], pct = st.max ? Math.round((st.raw / st.max) * 100) : 0;
-            const col = !st.max ? "var(--border)" : pct >= 80 ? "var(--emerald)" : pct >= 65 ? "var(--amber)" : "var(--rose)";
-            return `<div class="card-soft" style="margin:0; padding:0.6rem 0.8rem;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
-                <strong style="font-size:0.82rem;">${m.name}</strong>
-                <span style="font-size:0.79rem; font-weight:800; color:${st.max ? col : "var(--muted)"};">${st.max ? `${st.raw}/${st.max} (${pct}%)` : "Chưa làm"}</span>
-              </div>
-              <div class="pbar"><div class="pbar-fill" style="width:${pct}%; background:${col};"></div></div>
-            </div>`;
-          }).join("")}
+        <summary>🗓️ Xem Lịch học 28 ngày gần nhất</summary>
+        <div class="cal-grid" style="margin-top:0.65rem;">
+          ${calCells.map(c => `<div class="cal-cell ${c.count ? "has-study" : ""} ${c.signed ? "has-signoff" : ""} ${c.isToday ? "is-today" : ""}" onclick="pickParentDate('${c.iso}')"><div>${c.day}</div><div style="font-size:0.65rem;">${c.count ? c.count + "b" : "·"}${c.signed ? "✓" : ""}</div></div>`).join("")}
         </div>
       </details>
     `;
   }
 
+  function renderPetSummaryAndChartCard(liveSc, isTodayTab) {
+    const partAcc = computePartAccuracy();
+    const eng = window.LOUIS_SCALE_ENGINE;
+    const lParts = ["listening_1", "listening_2", "listening_3", "listening_4"];
+    const rParts = ["reading_1", "reading_2", "reading_3", "reading_4", "reading_5", "reading_6"];
+
+    const buildRows = (pids, skill) => pids.map(pid => {
+      const m = window.LOUIS_PART_META[pid] || { name: pid, short: pid };
+      const st = partAcc[pid] || { raw: 0, max: 0, attempts: 0 };
+      const pct = st.max ? Math.round((st.raw / st.max) * 100) : null;
+      const scVal = st.max ? (skill === "listening" ? eng.listeningToScale(st.raw, st.max) : eng.readingToScale(st.raw, st.max)) : null;
+      let statusBadge = `<span class="badge" style="background:var(--card-sub); color:var(--muted);">⚪ Chưa làm</span>`;
+      let actionBtn = "";
+      if (pct !== null) {
+        if (pct < 65) {
+          statusBadge = `<span class="badge badge-low">🔴 Đang kém</span>`;
+          actionBtn = `<button class="btn btn-rose btn-sm" style="padding:0.15rem 0.45rem; font-size:0.72rem;" onclick="startAutoSmartFix('${pid}')">🔧 Luyện</button>`;
+        } else if (pct < 80) {
+          statusBadge = `<span class="badge badge-amber">🟡 Cần tăng</span>`;
+          actionBtn = `<button class="btn btn-outline btn-sm" style="padding:0.15rem 0.45rem; font-size:0.72rem;" onclick="startAutoSmartFix('${pid}')">Ôn</button>`;
+        } else {
+          statusBadge = `<span class="badge badge-emerald">🟢 Tốt</span>`;
+        }
+      }
+      return { pid, name: m.name, attempts: st.attempts, raw: st.raw, max: st.max, pct, scVal, statusBadge, actionBtn };
+    });
+
+    const lRows = buildRows(lParts, "listening");
+    const rRows = buildRows(rParts, "reading");
+    const allAttempted = lRows.concat(rRows).filter(r => r.pct !== null).sort((a, b) => a.pct - b.pct);
+    const weakList = allAttempted.filter(r => r.pct < 80);
+
+    const lRaw = lRows.reduce((s, r) => s + r.raw, 0), lMax = lRows.reduce((s, r) => s + r.max, 0);
+    const lPct = lMax ? Math.round((lRaw / lMax) * 100) : null;
+    const rRaw = rRows.reduce((s, r) => s + r.raw, 0), rMax = rRows.reduce((s, r) => s + r.max, 0);
+    const rPct = rMax ? Math.round((rRaw / rMax) * 100) : null;
+
+    const wCount = (appState.writingEssays || []).length;
+    const sCount = Object.keys(appState.speakingScores || {}).length;
+
+    const renderGroupRows = (rows) => rows.map(r => `
+      <tr>
+        <td><strong>${escHtml(r.name)}</strong></td>
+        <td style="text-align:center;">${r.attempts || "—"}</td>
+        <td>${r.max ? `<strong>${r.raw}/${r.max}</strong>` : "—"}</td>
+        <td><strong style="color:${r.pct == null ? "var(--muted)" : r.pct >= 80 ? "var(--emerald)" : r.pct >= 65 ? "var(--amber)" : "var(--rose)"};">${r.pct != null ? r.pct + "%" : "—"}</strong></td>
+        <td><strong>${r.scVal != null ? r.scVal : "—"}</strong></td>
+        <td><div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap;">${r.statusBadge}${r.actionBtn}</div></td>
+      </tr>`).join("");
+
+    return `
+      <div class="card" style="border-left:4px solid var(--primary);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+          <div>
+            <h3 style="margin:0; color:var(--primary);">📊 Tổng hợp từng phần thi PET &amp; Biểu đồ theo ngày</h3>
+            <div class="muted" style="font-size:0.79rem;">Nhìn nhanh phần nào đang yếu để ưu tiên kéo điểm lên 155+</div>
+          </div>
+          ${weakList.length ? `<button class="btn btn-rose btn-sm" onclick="startAutoSmartFix('${weakList[0].pid}')">🔧 Luyện phần yếu nhất (${escHtml(window.LOUIS_PART_META[weakList[0].pid]?.short || weakList[0].name)})</button>` : ""}
+        </div>
+
+        ${weakList.length
+          ? `<div class="callout callout-rose" style="margin:0 0 0.75rem; font-size:0.83rem;">⚠️ <strong>Phần đang kém / cần kéo điểm:</strong> ${weakList.slice(0, 3).map(w => `<strong>${escHtml(w.name)} (${w.pct}%)</strong>`).join(" · ")}</div>`
+          : allAttempted.length
+            ? `<div class="callout callout-emerald" style="margin:0 0 0.75rem; font-size:0.83rem;">🏆 Các phần đã làm đều đạt <strong>≥ 80%</strong> — tiếp tục làm thêm đề để giữ phong độ!</div>`
+            : `<div class="callout callout-amber" style="margin:0 0 0.75rem; font-size:0.83rem;">🎯 Theo mốc 06/09, Louis cần ưu tiên kéo <strong>Listening (129)</strong> và <strong>Reading (131)</strong>. Hãy làm bài để bảng tự chấm chi tiết từng Part!</div>`}
+
+        <div class="card-soft" style="margin:0 0 0.85rem; padding:0.75rem 0.9rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.35rem;">
+            <strong style="font-size:0.86rem; color:var(--primary);">📈 Biểu đồ điểm &amp; số bài theo ngày</strong>
+            <span class="muted" style="font-size:0.74rem;">🔵 Điểm Scale · 🟦 Số bài/ngày · Mục tiêu 153–160</span>
+          </div>
+          ${buildSvgChart(liveSc)}
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Phần thi PET</th>
+                <th style="text-align:center;">Lần</th>
+                <th>Đúng</th>
+                <th>%</th>
+                <th>Scale</th>
+                <th>Đánh giá</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style="background:var(--primary-soft);">
+                <td><strong>🎧 TỔNG LISTENING</strong></td>
+                <td style="text-align:center;">—</td>
+                <td>${lMax ? `<strong>${lRaw}/${lMax}</strong>` : "—"}</td>
+                <td><strong>${lPct != null ? lPct + "%" : "—"}</strong></td>
+                <td><strong>${liveSc.listening}</strong></td>
+                <td><span class="badge ${liveSc.listening >= 145 ? "badge-emerald" : "badge-rose"}">${liveSc.listening >= 145 ? "🟢 Đạt B1+" : "🔴 Cần kéo (Mốc 129)"}</span></td>
+              </tr>
+              ${renderGroupRows(lRows)}
+              <tr style="background:var(--primary-soft);">
+                <td><strong>📖 TỔNG READING</strong></td>
+                <td style="text-align:center;">—</td>
+                <td>${rMax ? `<strong>${rRaw}/${rMax}</strong>` : "—"}</td>
+                <td><strong>${rPct != null ? rPct + "%" : "—"}</strong></td>
+                <td><strong>${liveSc.reading}</strong></td>
+                <td><span class="badge ${liveSc.reading >= 145 ? "badge-emerald" : "badge-rose"}">${liveSc.reading >= 145 ? "🟢 Đạt B1+" : "🔴 Cần kéo (Mốc 131)"}</span></td>
+              </tr>
+              ${renderGroupRows(rRows)}
+              <tr>
+                <td><strong>✍️ Writing (Part 1 &amp; 2)</strong></td>
+                <td style="text-align:center;">${wCount || "—"}</td>
+                <td>${wCount ? `${wCount} bài` : "—"}</td>
+                <td>—</td>
+                <td><strong>${liveSc.writing}</strong></td>
+                <td><span class="badge ${liveSc.writing >= 146 ? "badge-emerald" : "badge-amber"}">${wCount ? "🟢 Đang luyện" : "Mốc 146"}</span></td>
+              </tr>
+              <tr>
+                <td><strong>🗣️ Speaking (Part 1–4)</strong></td>
+                <td style="text-align:center;">${sCount || "—"}</td>
+                <td>${sCount ? `${sCount} lần` : "—"}</td>
+                <td>—</td>
+                <td><strong>${liveSc.speaking}</strong></td>
+                <td><span class="badge ${liveSc.speaking >= 147 ? "badge-emerald" : "badge-amber"}">${sCount ? "🟢 Đang luyện" : "Mốc 147"}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
   function buildSvgChart(liveSc) {
     const byDate = {};
-    appState.dailyLogs.forEach(l => { if (l.scale) { if (!byDate[l.date]) byDate[l.date] = []; byDate[l.date].push(l.scale); } });
-    const pts = [{ label: "06/09", val: 138 }];
-    Object.keys(byDate).sort().slice(-8).forEach(dt => {
-      const a = byDate[dt]; pts.push({ label: dt.slice(5).replace("-", "/"), val: Math.round(a.reduce((x, y) => x + y, 0) / a.length) });
+    appState.dailyLogs.forEach(l => {
+      if (!l || !l.date) return;
+      if (!byDate[l.date]) byDate[l.date] = { scales: [], count: 0 };
+      byDate[l.date].count += 1;
+      if (l.scale) byDate[l.date].scales.push(l.scale);
     });
-    if (pts.length === 1) pts.push({ label: "Nay", val: liveSc.overall });
-    const W = 420, H = 180, pL = 34, pR = 14, pT = 16, pB = 26;
+    const pts = [{ label: "06/09", val: 138, count: 0 }];
+    Object.keys(byDate).sort().slice(-7).forEach(dt => {
+      const info = byDate[dt];
+      const avg = info.scales.length
+        ? Math.round(info.scales.reduce((x, y) => x + y, 0) / info.scales.length)
+        : pts[pts.length - 1].val;
+      pts.push({ label: dt.slice(5).replace("-", "/"), val: avg, count: info.count });
+    });
+    if (pts.length === 1) pts.push({ label: "Nay", val: liveSc.overall, count: 0 });
+    const maxCnt = Math.max(3, ...pts.map(p => p.count || 0));
+    const W = 540, H = 185, pL = 36, pR = 22, pT = 20, pB = 34;
     const my = v => pT + ((170 - Math.max(115, Math.min(170, v))) / 55) * (H - pT - pB);
     const mx = i => pL + (pts.length > 1 ? (i / (pts.length - 1)) * (W - pL - pR) : (W - pL - pR) / 2);
-    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto;">
-      ${[[160,"#10b981"],[153,"#2563eb"],[140,"#f59e0b"]].map(([v, c]) => `<line x1="${pL}" y1="${my(v)}" x2="${W - pR}" y2="${my(v)}" stroke="${c}" stroke-dasharray="4,4" stroke-width="1.2"/><text x="${pL - 4}" y="${my(v) + 3}" text-anchor="end" font-size="9" font-weight="700" fill="${c}">${v}</text>`).join("")}
-      <polyline fill="none" stroke="#2563eb" stroke-width="2.6" points="${pts.map((p, i) => `${mx(i).toFixed(1)},${my(p.val).toFixed(1)}`).join(" ")}"/>
-      ${pts.map((p, i) => `<circle cx="${mx(i)}" cy="${my(p.val)}" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.5"/><text x="${mx(i)}" y="${my(p.val) - 7}" text-anchor="middle" font-size="9.5" font-weight="800" fill="currentColor">${p.val}</text><text x="${mx(i)}" y="${H - 7}" text-anchor="middle" font-size="9" fill="#64748b">${p.label}</text>`).join("")}
+    const baseLineY = H - pB;
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%; max-height:210px; height:auto; display:block;">
+      ${[[160, "#10b981"], [153, "#2563eb"], [140, "#f59e0b"]].map(([v, c]) => `<line x1="${pL}" y1="${my(v)}" x2="${W - pR}" y2="${my(v)}" stroke="${c}" stroke-dasharray="4,4" stroke-width="1.2"/><text x="${pL - 5}" y="${my(v) + 3}" text-anchor="end" font-size="10" font-weight="700" fill="${c}">${v}</text>`).join("")}
+      ${pts.map((p, i) => {
+        if (!p.count) return "";
+        const bh = Math.max(8, Math.round((p.count / maxCnt) * 34));
+        const bx = mx(i) - 10;
+        return `<rect x="${bx.toFixed(1)}" y="${(baseLineY - bh).toFixed(1)}" width="20" height="${bh}" rx="4" fill="#93c5fd" opacity="0.55"/><text x="${mx(i).toFixed(1)}" y="${(baseLineY - bh - 3).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1d4ed8">${p.count}b</text>`;
+      }).join("")}
+      <polyline fill="none" stroke="#2563eb" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" points="${pts.map((p, i) => `${mx(i).toFixed(1)},${my(p.val).toFixed(1)}`).join(" ")}"/>
+      ${pts.map((p, i) => `<circle cx="${mx(i).toFixed(1)}" cy="${my(p.val).toFixed(1)}" r="4.5" fill="#2563eb" stroke="#fff" stroke-width="1.8"/><text x="${mx(i).toFixed(1)}" y="${(my(p.val) - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="currentColor">${p.val}</text><text x="${mx(i).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="10" font-weight="700" fill="#64748b">${p.label}</text>`).join("")}
     </svg>`;
   }
 
