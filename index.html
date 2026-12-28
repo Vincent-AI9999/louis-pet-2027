@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Louis PET">
   <meta name="theme-color" content="#2563eb">
+  <meta name="google" content="notranslate">
   <title>Louis PET 2027 — Học & Luyện thi mỗi ngày 🎯</title>
   <link rel="manifest" href='data:application/manifest+json,{"name":"Louis PET 2027","short_name":"Louis PET","start_url":".","display":"standalone","background_color":"#f8fafc","theme_color":"#2563eb"}' />
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -375,6 +376,131 @@
     .score-pill-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .mindmap-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; margin: 0.75rem 0; }
     .mindmap-node { background: var(--card-sub); border: 1.5px solid var(--primary-border); border-radius: 12px; padding: 0.65rem; text-align: center; font-weight: 700; font-size: 0.84rem; }
+    .mindmap-center {
+      background: linear-gradient(135deg, var(--primary-soft), #dbeafe);
+      border: 2px solid var(--primary);
+      border-radius: 14px;
+      padding: 0.75rem 1rem;
+      text-align: center;
+      font-weight: 800;
+      font-size: 0.9rem;
+      color: var(--primary);
+      margin-bottom: 0.7rem;
+    }
+
+    /* Speaking Part 2 Real Cambridge Photograph Card */
+    .sp-photo-frame {
+      background: var(--card-sub);
+      border: 2px solid var(--primary-border);
+      border-radius: 14px;
+      overflow: hidden;
+      margin: 0.65rem 0 0.85rem;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+    }
+    .sp-photo-img {
+      display: block;
+      width: 100%;
+      max-height: 460px;
+      aspect-ratio: 3 / 2;
+      object-fit: cover;
+      background: #e2e8f0;
+      pointer-events: none;
+      -webkit-user-drag: none;
+    }
+    .sp-photo-caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      padding: 0.55rem 0.85rem;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .sp-vocab-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      margin-top: 0.45rem;
+    }
+
+    /* Strict Exam Focus-Lock & Anti-Switch Guard */
+    body.exam-lock-active header.topbar { display: none !important; }
+    body.exam-lock-active main.page { padding-top: 0.85rem; }
+    body.exam-lock-active #view-exercise,
+    body.exam-lock-active #view-practice {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    body.exam-lock-active input,
+    body.exam-lock-active textarea,
+    body.exam-lock-active select {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    body.exam-blurred main.page {
+      filter: blur(18px);
+      pointer-events: none !important;
+      user-select: none !important;
+    }
+    .exam-shield-bar {
+      position: sticky;
+      top: 0;
+      z-index: 65;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      padding: 0.55rem 0.9rem;
+      border-radius: 12px;
+      margin-bottom: 0.75rem;
+      font-size: 0.8rem;
+      font-weight: 800;
+      background: #064e3b;
+      color: #ecfdf5;
+      border: 1.5px solid #10b981;
+      box-shadow: 0 4px 14px rgba(6, 78, 59, 0.22);
+    }
+    .exam-shield-bar.warn { background: #78350f; border-color: #f59e0b; color: #fffbeb; }
+    .exam-shield-bar.danger { background: #7f1d1d; border-color: #ef4444; color: #fef2f2; }
+    .exam-lock-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9990;
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .exam-lock-card {
+      width: min(100%, 490px);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 18px;
+      border: 2.5px solid var(--rose);
+      padding: 1.4rem 1.35rem;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      text-align: center;
+    }
+    .exam-lock-card.mode-gate { border-color: var(--primary); }
+    .exam-lock-card h2 { font-size: 1.2rem; margin-bottom: 0.5rem; }
+    .exam-lock-card .lock-icon { font-size: 2.6rem; margin-bottom: 0.35rem; }
+    .exam-lock-card .lock-meta {
+      background: var(--card-sub);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.65rem 0.8rem;
+      margin: 0.75rem 0;
+      font-size: 0.81rem;
+      text-align: left;
+    }
 
     /* Flashcard & Parent Dashboard */
     .flashcard {
@@ -473,7 +599,7 @@
     <section id="view-practice" class="view-pane"></section>
 
     <!-- FOCUS MODE: LÀM BÀI TẬP (Không có sidebar hay nút gây rối) -->
-    <section id="view-exercise" class="view-pane"></section>
+    <section id="view-exercise" class="view-pane notranslate" translate="no"></section>
 
     <!-- GÓC RIÊNG CHO BỐ MẸ KIỂM TRA HÀNG NGÀY -->
     <section id="view-parent" class="view-pane"></section>
@@ -496,9 +622,12 @@
         <label style="font-size:0.82rem; font-weight:700;">🔊 Giọng đọc Từ vựng &amp; Câu hỏi Nói
           <select id="voice-select" style="width:100%; margin-top:0.3rem;" onchange="saveAudioSettings()"></select>
         </label>
+        <div class="callout callout-amber" style="margin:0; font-size:0.8rem;">
+          🛡️ <strong>Phòng thi Nghiêm túc (ĐANG BẬT MẶC ĐỊNH):</strong> Khóa Toàn màn hình khi làm bài thi thử, chặn Copy/Dán/Dịch trang, cảnh báo ngay khi chuyển tab và gửi báo cáo trực tiếp về điện thoại Bố Mẹ (rời quá 3 lần tự khóa bài).
+        </div>
         <label style="display:flex; align-items:center; gap:0.5rem; font-size:0.84rem; font-weight:700; background:var(--amber-soft); padding:0.65rem; border-radius:10px;">
           <input type="checkbox" id="exam-mode-chk" onchange="toggleExamMode(this.checked)">
-          🎯 Chế độ Thi thật (Ẩn lời thoại cho tới khi nộp bài)
+          🎯 Ẩn lời thoại bài Nghe cho tới khi nộp bài
         </label>
         <div style="display:flex; justify-content:space-between; align-items:center; padding-top:0.4rem; border-top:1px solid var(--border);">
           <span style="font-size:0.84rem; font-weight:700;">Giao diện Sáng / Tối</span>
@@ -543,6 +672,7 @@
     </div>
   </div>
 
+  <div id="exam-lock-overlay" class="exam-lock-overlay" style="display:none;"></div>
   <canvas id="confetti-canvas"></canvas>
   <div id="toast-box"></div>
 
@@ -13235,6 +13365,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Teenagers Setting Up Camp in a Forest",
+        photoUrl: "images/sp2_t1.jpg",
         photoScene: "In the foreground of this bright outdoor photograph, two teenage boys and a girl are working together to pitch a large blue dome tent on a grassy clearing. They are wearing casual outdoor clothes—hoodies, jeans, and trainers—and one boy is holding a flexible tent pole while the girl hammers a peg into the ground, smiling happily. Next to them lie three colourful backpacks and a rolled-up sleeping mat. In the background, tall green pine trees surround the campsite under a clear sunny sky, and a calm lake sparkles in the distance.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -13366,6 +13497,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Students Working at a Robotics Workshop",
+        photoUrl: "images/sp2_t2.jpg",
         photoScene: "In the foreground of this indoor classroom photo, three teenagers are leaning closely over a wooden lab table, focused on building a small wheeled robot with colourful wires and tiny sensors. A boy in a striped T-shirt is carefully connecting a cable using small tools, while a girl beside him types code onto an open silver laptop. Another boy on the right is holding an instruction booklet and pointing at the robot enthusiastically. In the background, bright classroom windows and shelves packed with plastic toolboxes and electronic parts are clearly visible.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -13497,6 +13629,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Teenagers Playing Basketball Outdoors",
+        photoUrl: "images/sp2_t3.jpg",
         photoScene: "In this lively outdoor photograph, four teenagers wearing colourful athletic shorts and jerseys are playing basketball on a sunlit community court. In the foreground, a tall boy is jumping high into the air to shoot an orange basketball towards the hoop, while two defenders stretch their arms up to block him. Another player on the left watches eagerly, ready to catch the rebound. Surrounding the court is a wire fence lined with lush green trees, and warm late-afternoon sunlight casts long shadows across the painted concrete ground.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -13628,6 +13761,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "A Teenager Taking Photos in a Busy Street Market",
+        photoUrl: "images/sp2_t4.jpg",
         photoScene: "In the foreground of this vibrant colour photograph, a teenage girl wearing a light-blue denim jacket and carrying a canvas tote bag is standing at a lively outdoor street market. She is holding a black DSLR camera up to her eye, leaning slightly forward to take a close-up photo of bright yellow lemons and handmade ceramic bowls arranged neatly on a wooden stall. She looks deeply focused and fascinated. In the background, colourful triangular bunting hangs overhead between market canopies while shoppers stroll past and vendors chat warmly under a sunny sky.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -13759,6 +13893,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Volunteers Planting Trees in a Park",
+        photoUrl: "images/sp2_t5.jpg",
         photoScene: "In the foreground of this bright outdoor photograph, a group of teenagers and an adult leader are planting young green saplings on a grassy park hillside. They are wearing casual jeans, T-shirts, and muddy gardening gloves; one boy is kneeling on the ground holding a small tree upright while a girl shovels dark soil around its roots. Beside them sit several green watering cans, extra young trees in pots, and plastic spades. In the background, rolling hills covered in mature trees stretch beneath a partly cloudy blue sky.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -13890,6 +14025,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Commuters Cycling Along a Modern City Lane",
+        photoUrl: "images/sp2_t6.svg",
         photoScene: "In the foreground of this sunny urban photograph, three cyclists of different ages—a teenage boy with a backpack, a young woman in office clothes, and an older man—are riding happily along a wide bright-green cycle lane. They are all wearing safety helmets, and their bikes have baskets or lights attached. Beside the cycle path runs a clean pedestrian pavement lined with leafy green trees and modern glass shops. In the background, a sleek silver tram is gliding down the middle of the avenue under a clear blue sky, with very few cars visible.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -14021,6 +14157,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Teenagers Looking Through a Telescope at Dusk",
+        photoUrl: "images/sp2_t7.jpg",
         photoScene: "In this atmospheric evening photograph, two teenagers and a friendly science teacher are standing on a grassy hilltop beneath a deep purple twilight sky filled with the first bright stars. In the foreground, a boy wearing a warm fleece jacket is leaning over to peer through a large white astronomical telescope mounted on a tripod. Next to him, a teenage girl holding a glowing tablet showing a star chart points upwards towards the sky while the teacher smiles encouragingly. Far below in the background, warm yellow city lights twinkle softly across a wide valley.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -14152,6 +14289,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Teenagers Teaching Older People to Use Smartphones",
+        photoUrl: "images/sp2_t8.svg",
         photoScene: "In the foreground of this heartwarming indoor photograph, two smiling teenagers—a boy in a casual sweater and a girl in a striped shirt—are sitting side by side with a cheerful elderly couple at a wooden table inside a bright community centre. The boy is gently pointing at a smartphone screen while the older man leans forward, laughing as he learns how to make a video call. Warm mugs of tea and a notebook sit on the table between them. In the background, colourful community noticeboards, potted plants, and sunny windows create a welcoming atmosphere.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -14283,6 +14421,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Friends Choosing Books in a Cosy Bookshop",
+        photoUrl: "images/sp2_t9.jpg",
         photoScene: "In this warm indoor photograph, two teenage boys are standing in a narrow aisle of an independent bookshop packed with wooden bookshelves reaching all the way to the ceiling. In the foreground, one boy in a green hoodie is holding open an illustrated fantasy novel and pointing enthusiastically at a page while his friend, wearing glasses and a dark jacket, leans in with a big grin. Stacks of colourful books sit neatly on low display tables nearby. In the background, soft yellow hanging lamps illuminate cosy leather reading armchairs and a wooden staircase leading to an upper floor.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -14414,6 +14553,7 @@ window.LOUIS_WS_TESTS = [
       },
       part2: {
         topic: "Students Celebrating an International Cultural Day at School",
+        photoUrl: "images/sp2_t10.svg",
         photoScene: "In the foreground of this joyful outdoor photograph, a diverse group of smiling teenagers are standing behind a brightly decorated table in a sunny school courtyard during an International Cultural Day. The stall is draped with colourful flags from around the world and covered in plates of traditional snacks, handcrafted souvenirs, and hand-drawn cultural posters. One teenage girl in traditional dress is cheerfully handing a small plate of food to a curious classmate wearing a school polo shirt. In the background, dozens of other stalls, fluttering banners, and happy students chatting under shade trees create a festive festival vibe.",
         examinerPrompt: "Now I'd like you to talk on your own about this photograph. Tell us what you can see in the photograph. You have one minute.",
         keyVocab: [
@@ -21873,6 +22013,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       l: (appState.dailyLogs || []).slice(-20).map(x => ({
         id: x.id, dt: x.date, ts: x.ts, ty: x.type, ti: (x.title || "").slice(0, 80),
         sk: x.skill, pid: x.partId || "", rw: x.raw, mx: x.max, sc: x.scale, dur: x.durationSec,
+        tsw: x.tabSwitches || 0, lko: x.lockedOut ? 1 : 0,
         wq: (x.wrongItems || []).map(w => w.questionId).filter(Boolean),
         vw: x.type === "vocab_quiz" && x.wrongItems && x.wrongItems.length
           ? x.wrongItems.slice(0, 10).map(w => [String(w.prompt || "").slice(0, 70), String(w.userAnswer || "").slice(0, 50), String(w.correctAnswer || "").slice(0, 50)])
@@ -21962,7 +22103,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           appState.dailyLogs.push({
             id: x.id, date: x.dt, ts: x.ts, type: x.ty, title: x.ti,
             skill: x.sk, partId: x.pid, raw: x.rw, max: x.mx, scale: x.sc,
-            durationSec: x.dur, wrongItems: rebuiltWrong, essayText: x.es || ""
+            durationSec: x.dur, tabSwitches: x.tsw || 0, lockedOut: !!x.lko,
+            wrongItems: rebuiltWrong, essayText: x.es || ""
           });
         }
       });
@@ -22728,7 +22870,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const now = Date.now();
     appState.dailyLogs.push(Object.assign({
       id: "log_" + now + "_" + Math.floor(Math.random() * 1000),
-      date: getTodayStr(), ts: now, durationSec: 180, wrongItems: []
+      date: getTodayStr(), ts: now, durationSec: 180, wrongItems: [],
+      tabSwitches: examGuard.active ? examGuard.tabSwitches : 0,
+      lockedOut: !!(examGuard.active && examGuard.lockedOut)
     }, entry));
     saveState();
   }
@@ -23765,7 +23909,239 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     `;
   }
 
+  // =========================================================================
+  // STRICT EXAM FOCUS-LOCK & ANTI-SWITCH GUARD ("Phòng thi Nghiêm túc")
+  // =========================================================================
+  let examGuard = { active: false, graded: false, title: "", tabSwitches: 0, lockedOut: false, lastViolationAt: 0 };
+  let examBlurTimer = null;
+
+  function isExamGuardActive() {
+    return !!(examGuard.active && !examGuard.graded);
+  }
+
+  function requestExamFullscreen() {
+    try {
+      const el = document.documentElement;
+      if (el && el.requestFullscreen && !document.fullscreenElement) {
+        const p = el.requestFullscreen();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function exitExamFullscreen() {
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        const p = document.exitFullscreen();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function examShieldBarHtml() {
+    if (!examGuard.active || examGuard.graded) return "";
+    const n = examGuard.tabSwitches;
+    const cls = n === 0 ? "" : n <= 2 ? "warn" : "danger";
+    const isFs = !!(typeof document !== "undefined" && document.fullscreenElement);
+    return `
+      <div class="exam-shield-bar ${cls}" id="exam-shield-bar">
+        <span>🛡️ Phòng thi Nghiêm túc: Đã khóa chuyển màn hình &amp; Copy/Dịch · Rời màn hình: <strong>${n}/3</strong></span>
+        ${!isFs ? `<button type="button" class="btn btn-sm" style="background:rgba(255,255,255,0.2); border-color:rgba(255,255,255,0.45); color:#fff; padding:0.2rem 0.55rem;" onclick="enterExamFullscreenBtn()">⛶ Toàn màn hình</button>` : `<span>✅ Đang Toàn màn hình</span>`}
+      </div>`;
+  }
+
+  function refreshExamShieldBar() {
+    const bar = document.getElementById("exam-shield-bar");
+    if (!bar) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = examShieldBarHtml();
+    if (tmp.firstElementChild) bar.replaceWith(tmp.firstElementChild);
+  }
+
+  function showExamLockOverlay(html) {
+    const ov = document.getElementById("exam-lock-overlay");
+    if (!ov) return;
+    ov.innerHTML = html;
+    ov.style.display = "flex";
+  }
+
+  function hideExamLockOverlay() {
+    const ov = document.getElementById("exam-lock-overlay");
+    if (ov) { ov.style.display = "none"; ov.innerHTML = ""; }
+  }
+
+  function startExamGuard(title) {
+    examGuard = { active: true, graded: false, title: title || "Bài thi thử PET B1", tabSwitches: 0, lockedOut: false, lastViolationAt: 0 };
+    document.body.classList.add("exam-lock-active");
+    document.body.classList.remove("exam-blurred");
+    hideExamLockOverlay();
+    requestExamFullscreen();
+  }
+
+  function markExamGraded() {
+    if (!examGuard.active) return;
+    examGuard.graded = true;
+    document.body.classList.remove("exam-lock-active", "exam-blurred");
+    hideExamLockOverlay();
+    const bar = document.getElementById("exam-shield-bar");
+    if (bar) bar.remove();
+    exitExamFullscreen();
+  }
+
+  function stopExamGuard() {
+    if (examBlurTimer) { clearTimeout(examBlurTimer); examBlurTimer = null; }
+    examGuard = { active: false, graded: false, title: "", tabSwitches: 0, lockedOut: false, lastViolationAt: 0 };
+    document.body.classList.remove("exam-lock-active", "exam-blurred");
+    hideExamLockOverlay();
+    exitExamFullscreen();
+  }
+
+  window.enterExamFullscreenBtn = function () {
+    requestExamFullscreen();
+    setTimeout(refreshExamShieldBar, 250);
+  };
+
+  window.resumeFromExamWarning = function () {
+    if (examGuard.lockedOut) return;
+    document.body.classList.remove("exam-blurred");
+    hideExamLockOverlay();
+    requestExamFullscreen();
+    refreshExamShieldBar();
+  };
+
+  window.forceSubmitLockedExam = function () {
+    hideExamLockOverlay();
+    document.body.classList.remove("exam-blurred");
+    if (vocabMode === "quiz" && activeVQ && !activeVQ.graded) {
+      window.gradeVQ();
+      return;
+    }
+    if (!focusMode) { stopExamGuard(); return; }
+    if (focusMode.kind === "tt5") {
+      window.gradeFocusTt5();
+      return;
+    }
+    if (focusMode.kind === "exam") {
+      const pid = focusMode.partId;
+      if (pid === "reading_1") window.gradeR1();
+      else if (pid === "reading_2") window.gradeR2();
+      else if (pid === "reading_3") window.gradeR3();
+      else if (pid === "reading_4") window.gradeR4();
+      else if (pid === "reading_5") window.gradeR5();
+      else if (pid === "reading_6") window.gradeR6();
+      else if (pid === "listening_1") window.gradeL1();
+      else if (pid === "listening_2") window.gradeL2();
+      else if (pid === "listening_3") window.gradeL3();
+      else if (pid === "listening_4") window.gradeL4();
+      else {
+        logSession({
+          type: "exam_part",
+          title: `${focusMode.test.title} — ${window.LOUIS_PART_META[pid]?.name || pid} (Khóa bài)`,
+          testId: focusMode.test.testId, partId: pid, skill: focusMode.skill,
+          raw: 0, max: 20, scale: 120,
+          durationSec: Math.max(20, Math.round((Date.now() - focusStartTs) / 1000)),
+          lockedOut: true
+        });
+        markExamGraded();
+        window.exitFocusExercise();
+      }
+    }
+  };
+
+  function recordExamViolation(reason) {
+    if (!isExamGuardActive() || examGuard.lockedOut) return;
+    const now = Date.now();
+    if (now - examGuard.lastViolationAt < 1200) return;
+    examGuard.lastViolationAt = now;
+    examGuard.tabSwitches += 1;
+    window.stopAllAudio();
+    document.body.classList.add("exam-blurred");
+    refreshExamShieldBar();
+
+    if (examGuard.tabSwitches <= 3) {
+      showExamLockOverlay(`
+        <div class="exam-lock-card">
+          <div class="lock-icon">⚠️</div>
+          <h2 style="color:var(--rose);">PHÁT HIỆN RỜI MÀN HÌNH THI (Lần ${examGuard.tabSwitches}/3)</h2>
+          <p class="muted">Không được chuyển tab, mở Google Dịch hay nhờ AI hỗ trợ khi đang làm bài thi thử!</p>
+          <div class="lock-meta">
+            <div><strong>Nguyên nhân:</strong> ${escHtml(reason)}</div>
+            <div><strong>Trạng thái:</strong> Đã ghi nhận lần vi phạm <strong>#${examGuard.tabSwitches}</strong> để gửi báo cáo về điện thoại Bố Mẹ.</div>
+            <div style="color:var(--rose); margin-top:0.25rem;"><strong>Lưu ý:</strong> Nếu rời màn hình quá 3 lần, bài thi sẽ tự động khóa &amp; nộp ngay!</div>
+          </div>
+          <button type="button" class="btn btn-emerald btn-lg" style="width:100%;" onclick="resumeFromExamWarning()">🔒 Quay lại làm bài tiếp</button>
+        </div>`);
+    } else {
+      examGuard.lockedOut = true;
+      showExamLockOverlay(`
+        <div class="exam-lock-card">
+          <div class="lock-icon">🚫</div>
+          <h2 style="color:var(--rose);">BÀI THI ĐÃ TỰ ĐỘNG KHÓA!</h2>
+          <p class="muted">Louis đã rời màn hình quá 3 lần (${examGuard.tabSwitches} lần) trong khi làm bài.</p>
+          <div class="lock-meta">
+            <div>Hệ thống đã ghi nhận lỗi vi phạm quy chế thi và sẽ gửi cảnh báo trực tiếp lên trang theo dõi của Bố Mẹ.</div>
+          </div>
+          <button type="button" class="btn btn-rose btn-lg" style="width:100%;" onclick="forceSubmitLockedExam()">📤 Nộp bài &amp; Báo cáo Bố Mẹ</button>
+        </div>`);
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && isExamGuardActive()) {
+      recordExamViolation("Chuyển sang tab / ứng dụng khác");
+    }
+  });
+  window.addEventListener("blur", () => {
+    if (!isExamGuardActive()) return;
+    if (examBlurTimer) clearTimeout(examBlurTimer);
+    examBlurTimer = setTimeout(() => {
+      if (!isExamGuardActive()) return;
+      const ae = document.activeElement;
+      if (ae && ae.tagName === "SELECT") return;
+      if (document.hidden || !document.hasFocus()) {
+        recordExamViolation("Rời khỏi cửa sổ trình duyệt thi");
+      }
+    }, 260);
+  });
+  document.addEventListener("fullscreenchange", () => {
+    if (!isExamGuardActive()) return;
+    refreshExamShieldBar();
+    if (!document.fullscreenElement && !examGuard.lockedOut && examGuard.tabSwitches <= 3) {
+      document.body.classList.add("exam-blurred");
+      showExamLockOverlay(`
+        <div class="exam-lock-card mode-gate">
+          <div class="lock-icon">⛶</div>
+          <h2 style="color:var(--primary);">Đang bật Khóa Toàn Màn Hình</h2>
+          <p class="muted">Vui lòng giữ chế độ Toàn màn hình trong suốt lúc làm đề thi thử để tập trung tuyệt đối.</p>
+          <button type="button" class="btn btn-lg" style="width:100%; margin-top:0.85rem;" onclick="resumeFromExamWarning()">⛶ Quay lại Toàn màn hình</button>
+        </div>`);
+    }
+  });
+  ["copy", "cut", "paste"].forEach(ev => {
+    document.addEventListener(ev, e => {
+      if (!isExamGuardActive()) return;
+      e.preventDefault();
+      showToast("🛡️ Chế độ thi: Đã khóa Copy / Dán để tự làm bài!", "#dc2626");
+    });
+  });
+  document.addEventListener("contextmenu", e => {
+    if (!isExamGuardActive()) return;
+    e.preventDefault();
+    showToast("🛡️ Chế độ thi: Đã khóa menu chuột phải / Dịch trang!", "#dc2626");
+  });
+  document.addEventListener("keydown", e => {
+    if (!isExamGuardActive()) return;
+    const k = String(e.key || "").toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && ["c", "v", "x", "u", "s", "p"].includes(k)) {
+      e.preventDefault();
+      showToast("🛡️ Chế độ thi: Đã khóa phím tắt Copy / Dán!", "#dc2626");
+    } else if (e.key === "F12") {
+      e.preventDefault();
+    }
+  });
+
   window.exitFocusExercise = function () {
+    stopExamGuard();
     window.stopAllAudio();
     clearExerciseTimers();
     focusMode = null;
@@ -23779,7 +24155,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     clearExerciseTimers();
     selectedL1 = {};
     playCounts = {};
-    focusMode = { kind: "exam", test, partId, skill: skill || partId.split("_")[0] };
+    focusMode = { kind: "exam", test, partId, skill: skill || partId.split("_")[0], graded: false };
+    startExamGuard(`${test.title} · ${window.LOUIS_PART_META[partId]?.name || partId}`);
     document.querySelectorAll(".tab-btn, .parent-btn").forEach(b => b.classList.remove("active"));
     showOnlyPane("view-exercise");
     renderFocusExam();
@@ -23792,7 +24169,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     window.stopAllAudio();
     if (spCountdownId) { clearInterval(spCountdownId); spCountdownId = null; }
     focusMode.partId = pid;
+    focusMode.graded = false;
     selectedL1 = {};
+    startExamGuard(`${focusMode.test.title} · ${window.LOUIS_PART_META[pid]?.name || pid}`);
     renderFocusExam();
     startFocusClock();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -23822,6 +24201,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const meta = window.LOUIS_PART_META[partId];
 
     pane.innerHTML = `
+      ${examShieldBarHtml()}
       <div class="card" style="padding:0.9rem 1.15rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
         <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
           <button class="btn btn-outline btn-sm" onclick="exitFocusExercise()">◀ Quay lại</button>
@@ -23873,6 +24253,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       durationSec: Math.max(20, Math.round((Date.now() - focusStartTs) / 1000)),
       wrongItems
     });
+    if (focusMode) focusMode.graded = true;
+    markExamGraded();
     refreshFocusPartPills();
     markTaskAndCheckDay();
 
@@ -24506,6 +24888,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     appState.writingEssays.push({ id: "w_" + Date.now(), date: getTodayStr(), ts: Date.now(), testId: focusMode.test.testId, partId: pid, topic: `${focusMode.test.title} — ${pid === "writing_1" ? "Email" : activeW2}`, text, wordCount: words, rubric: Object.assign({}, wRubric), total20: tot, scale: sc });
     appState.examPartResults[`t${focusMode.test.testId}_${pid}`] = { raw: tot, max: 20, scale: sc, bestRaw: tot, attempts: 1, lastAt: Date.now() };
     logSession({ type: "writing", title: `${focusMode.test.title} — ${pid === "writing_1" ? "Writing Part 1" : "Writing Part 2"}`, testId: focusMode.test.testId, partId: pid, skill: "writing", raw: tot, max: 20, scale: sc, durationSec: Math.max(60, Math.round((Date.now() - focusStartTs) / 1000)), essayText: text });
+    if (focusMode) focusMode.graded = true;
+    markExamGraded();
     refreshFocusPartPills();
     markTaskAndCheckDay();
     const wRes = document.getElementById("w-res");
@@ -24534,26 +24918,42 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           <div id="sm1-${i}" class="callout callout-emerald" style="display:none;"><em>${escHtml(it.model)}</em> <button class="btn btn-sm btn-emerald" style="margin-left:0.4rem;" onclick="speakText('${jsStrAttr(it.model)}','m')">🔊</button></div>
         </div>`).join("");
     } else if (step === 2) {
+      const photoSrc = sp.part2.photoUrl || `images/sp2_t${test.testId}.jpg`;
+      const exPrompt = sp.part2.examinerPrompt || "Tell us what you can see in the photograph. You have one minute.";
       body = `
         <div class="q-box">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.5rem;">
             <strong>🖼️ Miêu tả tranh 1 phút: ${escHtml(sp.part2.topic)}</strong>
             <button class="btn btn-sm" onclick="startSpTimer(60)">⏱️ Đếm 1 phút (<span id="sp-cd">01:00</span>)</button>
           </div>
-          <p class="card-soft">${escHtml(sp.part2.photoScene)}</p>
+          <div class="sp-photo-frame">
+            <img class="sp-photo-img" src="${escHtml(photoSrc)}" alt="${escHtml(sp.part2.topic)}">
+            <div class="sp-photo-caption">
+              <span>🇬🇧 ${escHtml(exPrompt)}</span>
+              <button class="btn btn-sm" onclick="speakText('${jsStrAttr(exPrompt)}','f')">🔊 Nghe đề</button>
+            </div>
+          </div>
           ${renderRecorderWidget(`t${test.testId}_s2`)}
-          <button class="btn btn-outline btn-sm" onclick="toggleEl('sm2')">🔑 Xem bài tả tranh mẫu</button>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.35rem;">
+            <button class="btn btn-outline btn-sm" onclick="toggleEl('sm2-hint')">💡 Bí ý? Xem từ gợi ý</button>
+            <button class="btn btn-outline btn-sm" onclick="toggleEl('sm2')">🔑 Xem bài tả tranh mẫu</button>
+          </div>
+          <div id="sm2-hint" class="callout" style="display:none;">
+            <strong>🧩 Cụm từ nên dùng (In the foreground / background...):</strong>
+            <div class="sp-vocab-chips">${(sp.part2.keyVocab || []).map(v => `<span class="badge badge-merit">${escHtml(v)}</span>`).join("")}</div>
+            <div class="muted" style="font-size:0.8rem; margin-top:0.55rem;"><em>${escHtml(sp.part2.photoScene)}</em></div>
+          </div>
           <div id="sm2" class="callout callout-emerald" style="display:none;"><em>${escHtml(sp.part2.modelAnswer)}</em> <button class="btn btn-sm btn-emerald" style="margin-left:0.4rem;" onclick="speakText('${jsStrAttr(sp.part2.modelAnswer)}','m')">🔊</button></div>
         </div>`;
     } else if (step === 3) {
       body = `
         <div class="q-box">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
-            <strong>🗣️ Thảo luận 2 phút</strong>
+            <strong>🗣️ Thảo luận 2 phút (Sơ đồ gợi ý chuẩn Cambridge PET)</strong>
             <button class="btn btn-sm" onclick="startSpTimer(120)">⏱️ Đếm 2 phút (<span id="sp-cd">02:00</span>)</button>
           </div>
-          <p class="card-soft">${escHtml(sp.part3.situation)}</p>
-          <div class="mindmap-grid">${sp.part3.options.map(o => `<div class="mindmap-node"><div style="font-size:1.6rem;">${o.icon}</div>${escHtml(o.label)}</div>`).join("")}</div>
+          <div class="mindmap-center">🎯 ${escHtml(sp.part3.situation)}</div>
+          <div class="mindmap-grid">${sp.part3.options.map(o => `<div class="mindmap-node"><div style="font-size:1.75rem; margin-bottom:0.2rem;">${o.icon}</div>${escHtml(o.label)}</div>`).join("")}</div>
           ${renderRecorderWidget(`t${test.testId}_s3`)}
           <button class="btn btn-outline btn-sm" onclick="toggleEl('sm3')">🔑 Xem hội thoại mẫu</button>
           <div id="sm3" class="callout callout-emerald" style="display:none; white-space:pre-wrap;">${escHtml(sp.part3.modelDialogue)}</div>
@@ -24604,6 +25004,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     appState.speakingScores[`t${focusMode.test.testId}_speaking`] = Object.assign({}, sRubric, { total30: tot30, scale: sc, ts: Date.now() });
     appState.examPartResults[`t${focusMode.test.testId}_speaking_${step}`] = { raw: sRubric.global, max: 5, scale: sc, bestRaw: sRubric.global, attempts: 1, lastAt: Date.now() };
     logSession({ type: "speaking", title: `${focusMode.test.title} — Speaking Part ${step}`, testId: focusMode.test.testId, partId: `speaking_${step}`, skill: "speaking", raw: tot30, max: 30, scale: sc, durationSec: Math.max(60, Math.round((Date.now() - focusStartTs) / 1000)) });
+    if (focusMode) focusMode.graded = true;
+    markExamGraded();
     refreshFocusPartPills();
     markTaskAndCheckDay();
     const spRes = document.getElementById("sp-res");
@@ -24843,6 +25245,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       resultKey: `w${wk.week}_${isExtra ? "extra" : "core"}`,
       week: wk.week,
       isExtra,
+      graded: false,
       title: `Tuần ${wk.week} (${isExtra ? "10 câu Luyện thêm" : "Đề chính 10 câu"}) — ${wk.unitTitle}`,
       subtitle: `${wk.grammarTitle} · Quy tắc TT5: Đạt ≥ ${wk.passThreshold}/${questions.length} để vượt ải!`,
       passThreshold: wk.passThreshold || 8,
@@ -24850,6 +25253,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       petLinks: wk.petLinks || [],
       questions
     };
+    startExamGuard(focusMode.title);
     document.querySelectorAll(".tab-btn, .parent-btn").forEach(b => b.classList.remove("active"));
     showOnlyPane("view-exercise");
     renderFocusTt5();
@@ -24870,6 +25274,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       week: ch.week,
       isExtra: false,
       isPhaseCheck: true,
+      graded: false,
       title: ch.title,
       subtitle: ch.subtitle,
       passThreshold: ch.passThreshold || 12,
@@ -24877,6 +25282,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       petLinks: [],
       questions: ch.questions
     };
+    startExamGuard(focusMode.title);
     document.querySelectorAll(".tab-btn, .parent-btn").forEach(b => b.classList.remove("active"));
     showOnlyPane("view-exercise");
     renderFocusTt5();
@@ -24888,6 +25294,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const pane = document.getElementById("view-exercise");
     const fm = focusMode;
     pane.innerHTML = `
+      ${examShieldBarHtml()}
       <div class="card" style="padding:0.9rem 1.15rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; border-left:5px solid var(--purple);">
         <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
           <button class="btn btn-outline btn-sm" onclick="exitFocusExercise()">◀ Quay lại</button>
@@ -24996,6 +25403,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       durationSec: Math.max(30, Math.round((Date.now() - focusStartTs) / 1000)),
       wrongItems: wrong
     });
+    if (focusMode) focusMode.graded = true;
+    markExamGraded();
 
     const box = document.getElementById("tt5-res");
     const retKey = jsStrAttr(returnTab || "practice");
@@ -25111,6 +25520,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (vocabMode === "quiz" && activeVQ) {
       const passNeed = activeVQ.passThreshold;
       el.innerHTML = `
+        ${examShieldBarHtml()}
         <div class="card" style="border-left:5px solid ${activeVQ.passed ? "var(--emerald)" : "var(--rose)"};">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; margin-bottom:0.75rem;">
             <div>
@@ -25280,6 +25690,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     switchTab("today");
   };
   window.abortVocabQuiz = function () {
+    stopExamGuard();
     activeVQ = null;
     vocabMode = "flashcard";
     showToast("↩ Đã quay lại ôn thẻ — bài kiểm tra chưa hoàn thành nên phần học vẫn đang khóa 🔒", "#d97706");
@@ -25344,6 +25755,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       qs
     };
     vocabMode = "quiz";
+    startExamGuard(`Kiểm tra Từ vựng — ${topicLabel}`);
     renderPracticeView();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -25448,6 +25860,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       durationSec: Math.max(20, Math.round((Date.now() - activeVQ.startedAt) / 1000)),
       wrongItems
     });
+    markExamGraded();
 
     if (passed) {
       markTaskAndCheckDay(`vquiz_${activeVQ.topicKey}`, activeDayTaskCtx && activeDayTaskCtx.task ? activeDayTaskCtx.task.type : "vocab_study");
@@ -25592,7 +26005,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           <div class="table-wrap"><table><thead><tr><th>${showAllMode || showingFallbackRecent ? "Ngày / Giờ" : "Giờ"}</th><th>Bài học</th><th>Điểm</th><th>Scale</th><th>Chi tiết</th></tr></thead><tbody>
             ${activeLogs.map(l => `<tr>
               <td>${showAllMode || showingFallbackRecent ? `<strong>${formatDateVi(l.date)}</strong> ${formatTimeShort(l.ts)}` : formatTimeShort(l.ts)}</td>
-              <td><strong>${escHtml(l.title)}</strong></td>
+              <td><strong>${escHtml(l.title)}</strong>${l.lockedOut ? ` <span class="badge badge-rose">🚫 Khóa (rời &gt;3 lần)</span>` : l.tabSwitches > 0 ? ` <span class="badge badge-amber">⚠️ Rời màn hình ${l.tabSwitches} lần</span>` : (l.type === "exam_part" || l.type === "tt5" || l.type === "vocab_quiz") ? ` <span class="badge badge-emerald">🛡️ Nghiêm túc</span>` : ""}</td>
               <td>${l.max ? `${l.raw}/${l.max}` : "-"}</td>
               <td>${l.scale || "-"}</td>
               <td><button class="btn btn-outline btn-sm" onclick="openLogDetail('${l.id}')">${l.essayText ? "📝 Đọc Essay" : l.wrongItems?.length ? `🔍 Xem ${l.wrongItems.length} câu sai` : "✅ Đúng hết"}</button></td>
@@ -25739,7 +26152,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const l = appState.dailyLogs.find(x => x.id === id);
     if (!l) return;
     document.getElementById("detail-modal-title").textContent = `${l.title} (${formatDateVi(l.date)} ${formatTimeShort(l.ts)})`;
-    let h = `<div style="margin-bottom:0.7rem; font-size:0.86rem;"><strong>Điểm:</strong> ${l.max ? `${l.raw}/${l.max}` : "-"} ${l.scale ? `· Scale: <strong>${l.scale}</strong>` : ""}</div>`;
+    let h = `<div style="margin-bottom:0.7rem; font-size:0.86rem;"><strong>Điểm:</strong> ${l.max ? `${l.raw}/${l.max}` : "-"} ${l.scale ? `· Scale: <strong>${l.scale}</strong>` : ""}${l.lockedOut ? ` · <span class="badge badge-rose">🚫 Khóa bài do rời màn hình &gt;3 lần</span>` : l.tabSwitches > 0 ? ` · <span class="badge badge-amber">⚠️ Rời màn hình ${l.tabSwitches} lần</span>` : ""}</div>`;
     if (l.essayText) h += `<div class="card-soft" style="white-space:pre-wrap;">${escHtml(l.essayText)}</div>`;
     else if (l.wrongItems && l.wrongItems.length) {
       h += l.wrongItems.map((w, i) => {
@@ -25768,7 +26181,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (logs.length) {
       lines.push(`📋 Chi tiết bài làm:`);
       logs.forEach(l => {
-        lines.push(`   • ${l.title}: ${l.max ? `${l.raw}/${l.max}` : "Xong"}${l.scale ? ` (~${l.scale})` : ""}`);
+        const swNote = l.lockedOut ? " [🚫 KHÓA: rời >3 lần]" : l.tabSwitches > 0 ? ` [⚠️ Rời màn hình ${l.tabSwitches} lần]` : "";
+        lines.push(`   • ${l.title}: ${l.max ? `${l.raw}/${l.max}` : "Xong"}${l.scale ? ` (~${l.scale})` : ""}${swNote}`);
       });
     }
     lines.push(`📌 Cần cải thiện ưu tiên: ${focusArea}`);

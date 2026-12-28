@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640">
+  <rect width="960" height="640" fill="#fef3c7"/>
+  <!-- Sunny window & potted plants & pinboard -->
+  <rect x="60" y="55" width="230" height="230" rx="8" fill="#bae6fd" stroke="#ffffff" stroke-width="12"/>
+  <line x1="175" y1="55" x2="175" y2="285" stroke="#ffffff" stroke-width="8"/>
+  <line x1="60" y1="170" x2="290" y2="170" stroke="#ffffff" stroke-width="8"/>
+  <rect x="350" y="75" width="270" height="170" rx="8" fill="#d97706" stroke="#92400e" stroke-width="8"/>
+  <rect x="375" y="98" width="65" height="50" fill="#fef08a"/><rect x="455" y="105" width="75" height="55" fill="#bbf7d0"/><rect x="545" y="95" width="55" height="65" fill="#fbcfe8"/>
+  <ellipse cx="810" cy="240" rx="55" ry="65" fill="#16a34a"/><rect x="780" y="295" width="60" height="75" rx="6" fill="#b45309"/>
+  <!-- Elderly Man -->
+  <circle cx="245" cy="295" r="42" fill="#fed7aa"/><path d="M204 285 C210 250 280 250 286 285 Z" fill="#e2e8f0"/>
+  <circle cx="232" cy="292" r="7" fill="none" stroke="#334155" stroke-width="3"/><circle cx="258" cy="292" r="7" fill="none" stroke="#334155" stroke-width="3"/>
+  <path d="M185 450 C185 360 305 360 305 450 Z" fill="#0f766e"/>
+  <!-- Teen Boy pointing at smartphone -->
+  <circle cx="405" cy="285" r="40" fill="#fed7aa"/><path d="M366 278 C372 242 440 242 445 278 Z" fill="#451a03"/>
+  <path d="M345 450 C345 352 465 352 465 450 Z" fill="#2563eb"/>
+  <rect x="315" y="388" width="32" height="52" rx="5" fill="#1e293b"/><rect x="319" y="393" width="24" height="40" fill="#38bdf8"/>
+  <!-- Teen Girl -->
+  <circle cx="575" cy="288" r="39" fill="#fed7aa"/><path d="M535 285 C540 240 612 240 615 285 Z" fill="#78350f"/>
+  <path d="M518 450 C518 355 632 355 632 450 Z" fill="#ec4899"/>
+  <!-- Elderly Woman -->
+  <circle cx="725" cy="298" r="41" fill="#fed7aa"/><path d="M684 290 C690 252 762 252 766 290 Z" fill="#cbd5e1"/>
+  <path d="M665 450 C665 362 785 362 785 450 Z" fill="#7c3aed"/>
+  <!-- Wooden table + tea mugs + notebook -->
+  <rect x="90" y="445" width="780" height="195" rx="14" fill="#b45309"/>
+  <rect x="110" y="445" width="740" height="32" rx="8" fill="#d97706"/>
+  <rect x="240" y="410" width="32" height="36" rx="4" fill="#ffffff"/><rect x="610" y="410" width="32" height="36" rx="4" fill="#ffffff"/>
+  <rect x="440" y="425" width="95" height="22" rx="3" fill="#f8fafc"/>
+</svg>
