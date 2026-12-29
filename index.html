@@ -22754,18 +22754,32 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     setTimeout(nextTurn, 50);
   };
 
-  // Voice Recorder
+  // Voice Recorder + Live English Speech Recognition Check
   let activeRecorder = null, recChunks = [], recTimer = null, recSecs = 0;
+  let activeSpeechRec = null;
+  let spRecMeta = {}; // { [recId]: { durationSec, transcript, wpm, words, confidence } }
+
+  function stopActiveSpeechRec() {
+    if (activeSpeechRec) {
+      try { activeSpeechRec.onresult = null; activeSpeechRec.onerror = null; activeSpeechRec.stop(); } catch (_) {}
+      activeSpeechRec = null;
+    }
+  }
+
   function renderRecorderWidget(id) {
+    const prev = spRecMeta[id];
     return `
       <div style="margin:0.65rem 0; padding:0.7rem; border-radius:10px; border:1.5px dashed var(--primary); background:var(--primary-soft);">
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
           <div style="display:flex; align-items:center; gap:0.5rem;">
-            <button id="rec-start-${id}" class="btn btn-sm" onclick="startVoiceRec('${id}')">🎙️ Ghi âm</button>
+            <button id="rec-start-${id}" class="btn btn-sm" onclick="startVoiceRec('${id}')">🎙️ Ghi âm &amp; Chấm nói</button>
             <button id="rec-stop-${id}" class="btn btn-rose btn-sm" style="display:none;" onclick="stopVoiceRec()">⏹️ Dừng</button>
             <span id="rec-time-${id}" style="font-family:monospace; font-weight:800;">00:00</span>
           </div>
-          <span id="rec-status-${id}" class="muted" style="font-size:0.78rem;">Bấm Ghi âm rồi nói to rõ</span>
+          <span id="rec-status-${id}" class="muted" style="font-size:0.78rem;">${prev && prev.durationSec ? `✅ Đã thu ${prev.durationSec}s${prev.words ? ` · ${prev.words} từ` : ""}` : "Bấm Ghi âm rồi nói to rõ bằng tiếng Anh"}</span>
+        </div>
+        <div id="rec-trans-${id}" style="display:${prev && prev.transcript ? "block" : "none"}; margin-top:0.45rem; font-size:0.79rem; background:var(--card); padding:0.45rem 0.65rem; border-radius:8px; border:1px solid var(--border);">
+          ${prev && prev.transcript ? `🗣️ <strong>Máy nghe được (${prev.words || 0} từ${prev.wpm ? ` · ~${prev.wpm} từ/phút` : ""}):</strong> <em>"${escHtml(prev.transcript)}"</em>` : ""}
         </div>
         <div id="rec-play-wrap-${id}" style="display:none; margin-top:0.5rem;">
           <audio id="rec-audio-${id}" controls style="width:100%; height:36px;"></audio>
@@ -22777,29 +22791,77 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showToast("Trình duyệt không hỗ trợ micro!", "#dc2626"); return;
     }
+    stopActiveSpeechRec();
     navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+      spRecMeta[id] = { durationSec: 0, transcript: "", words: 0, wpm: 0, confidence: 0 };
       activeRecorder = new MediaRecorder(stream);
       recChunks = [];
+      let finalTrans = "", confSum = 0, confCnt = 0;
+
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        try {
+          activeSpeechRec = new SR();
+          activeSpeechRec.lang = "en-GB";
+          activeSpeechRec.continuous = true;
+          activeSpeechRec.interimResults = true;
+          activeSpeechRec.onresult = ev => {
+            let interim = "";
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              const res = ev.results[i];
+              if (res.isFinal) {
+                finalTrans += (finalTrans ? " " : "") + res[0].transcript.trim();
+                if (res[0].confidence) { confSum += res[0].confidence; confCnt++; }
+              } else {
+                interim += res[0].transcript;
+              }
+            }
+            const combined = (finalTrans + (interim ? " " + interim : "")).trim();
+            const trEl = document.getElementById(`rec-trans-${id}`);
+            if (trEl && combined) {
+              trEl.style.display = "block";
+              trEl.innerHTML = `🗣️ <strong>Đang nhận diện tiếng Anh:</strong> <em>"${escHtml(combined)}"</em>`;
+            }
+          };
+          activeSpeechRec.onerror = () => {};
+          activeSpeechRec.start();
+        } catch (_) { activeSpeechRec = null; }
+      }
+
       activeRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
       activeRecorder.onstop = () => {
         clearInterval(recTimer);
+        stopActiveSpeechRec();
         const url = URL.createObjectURL(new Blob(recChunks, { type: activeRecorder.mimeType || "audio/webm" }));
         const a = document.getElementById(`rec-audio-${id}`);
         if (a) a.src = url;
         const w = document.getElementById(`rec-play-wrap-${id}`);
         if (w) w.style.display = "block";
+        const cleanTrans = finalTrans.trim();
+        const words = cleanTrans ? cleanTrans.split(/\s+/).filter(Boolean).length : 0;
+        const dur = Math.max(1, recSecs);
+        const wpm = words > 0 && dur >= 4 ? Math.round((words / dur) * 60) : 0;
+        spRecMeta[id] = { durationSec: dur, transcript: cleanTrans, words, wpm, confidence: confCnt ? Math.round((confSum / confCnt) * 100) : 0 };
         const s = document.getElementById(`rec-status-${id}`);
-        if (s) s.textContent = "✅ Đã ghi xong — bấm nghe lại!";
+        if (s) s.textContent = `✅ Đã ghi ${dur}s${words ? ` · ${words} từ` : ""} — bấm nghe lại!`;
+        const trEl = document.getElementById(`rec-trans-${id}`);
+        if (trEl && cleanTrans) {
+          trEl.style.display = "block";
+          trEl.innerHTML = `🗣️ <strong>Máy nghe được (${words} từ${wpm ? ` · ~${wpm} từ/phút` : ""}):</strong> <em>"${escHtml(cleanTrans)}"</em>`;
+        }
         const sb = document.getElementById(`rec-start-${id}`), eb = document.getElementById(`rec-stop-${id}`);
         if (sb) sb.style.display = "inline-flex";
         if (eb) eb.style.display = "none";
         stream.getTracks().forEach(t => t.stop());
+        if (focusMode && focusMode.kind === "exam" && focusMode.partId.startsWith("speaking_")) {
+          updateSpeakingEvalBox(parseInt(focusMode.partId.split("_")[1], 10));
+        }
       };
       activeRecorder.start();
       recSecs = 0;
       document.getElementById(`rec-start-${id}`).style.display = "none";
       document.getElementById(`rec-stop-${id}`).style.display = "inline-flex";
-      document.getElementById(`rec-status-${id}`).textContent = "🔴 Đang ghi âm...";
+      document.getElementById(`rec-status-${id}`).textContent = "🔴 Đang ghi âm & lắng nghe...";
       clearInterval(recTimer);
       recTimer = setInterval(() => {
         recSecs++;
@@ -22808,7 +22870,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       }, 1000);
     }).catch(() => showToast("Hãy cho phép trình duyệt dùng Micro nhé!", "#dc2626"));
   };
-  window.stopVoiceRec = function () { if (activeRecorder && activeRecorder.state === "recording") activeRecorder.stop(); };
+  window.stopVoiceRec = function () { stopActiveSpeechRec(); if (activeRecorder && activeRecorder.state === "recording") activeRecorder.stop(); };
 
   // =========================================================================
   // SCORING, ANALYTICS & MISTAKE BANK
@@ -23765,7 +23827,9 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   let focusCountdownEnd = 0;
   let selectedL1 = {};
   let wRubric = { content: 3, comm: 3, org: 3, lang: 3 };
-  let sRubric = { gv: 3, dm: 3, pr: 3, ic: 3, global: 4 };
+  let wRubricManual = false;
+  let sRubric = { gv: 3, dm: 3, pr: 3, ic: 3, global: 3 };
+  let sRubricManual = false;
   let activeW2 = "article";
   let spCountdownId = null;
 
@@ -24157,6 +24221,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     clearExerciseTimers();
     selectedL1 = {};
     playCounts = {};
+    wRubricManual = false;
+    sRubricManual = false;
     focusMode = { kind: "exam", test, partId, skill: skill || partId.split("_")[0], graded: false };
     startExamGuard(`${test.title} · ${window.LOUIS_PART_META[partId]?.name || partId}`);
     document.querySelectorAll(".tab-btn, .parent-btn").forEach(b => b.classList.remove("active"));
@@ -24173,6 +24239,8 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     focusMode.partId = pid;
     focusMode.graded = false;
     selectedL1 = {};
+    wRubricManual = false;
+    sRubricManual = false;
     startExamGuard(`${focusMode.test.title} · ${window.LOUIS_PART_META[pid]?.name || pid}`);
     renderFocusExam();
     startFocusClock();
@@ -24795,14 +24863,143 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     finishObjectivePart("listening_4", "listening", raw, qs.length, wrong, "l4-res");
   };
 
-  // --- WRITING (Clean for Louis, Rubric tucked neatly for Parents) ---
+  // --- WRITING (Smart Auto-Evaluator + Parent Rubric) ---
+  function evaluateWritingDraft(text, pid, test) {
+    const clean = String(text || "").trim();
+    const wordList = clean ? clean.split(/\s+/).filter(Boolean) : [];
+    const words = wordList.length;
+    const sentences = clean.split(/[.!?]+/).map(s => s.trim()).filter(s => s.length > 2);
+    const paragraphs = clean.split(/\n+/).map(p => p.trim()).filter(Boolean);
+    const lower = clean.toLowerCase();
+
+    const linkers = [
+      "however", "although", "though", "because", "therefore", "besides", "moreover", "instead",
+      "as soon as", "while", "unless", "in addition", "finally", "suddenly", "unfortunately",
+      "fortunately", "despite", "first", "secondly", "personally", "as for", "in my view",
+      "all in all", "on the other hand", "even though"
+    ];
+    const linkersFound = linkers.filter(lk => new RegExp("\\b" + lk.replace(/\s+/g, "\\s+") + "\\b", "i").test(clean));
+
+    const b2Words = [
+      "thrilled", "memorable", "fascinating", "recommend", "essential", "opportunity", "experience",
+      "comfortable", "exhausted", "definitely", "immediately", "surprisingly", "incredible", "wonderful",
+      "improve", "advantage", "important", "confident", "amazing", "exciting", "prefer", "suggest",
+      "nervous", "relieved", "unforgettable", "grateful", "proud", "enjoyable", "helpful"
+    ];
+    const b2VocabFound = b2Words.filter(w => new RegExp("\\b" + w + "\\b", "i").test(clean));
+
+    const alphaWords = wordList.map(w => w.toLowerCase().replace(/[^a-z']/g, "")).filter(Boolean);
+    const uniqueRatio = alphaWords.length ? (new Set(alphaWords).size / alphaWords.length) : 0;
+
+    const strengths = [];
+    const improvements = [];
+    const grammarAlerts = [];
+
+    if (/(?:^|[\s(])i(?:'m|'ve|'ll|'d|\s|[.,!?])/.test(clean)) {
+      grammarAlerts.push("Viết hoa đại từ \"I\" (đang có chữ \"i\" viết thường).");
+    }
+    if (/[.!?]\s+[a-z]/.test(clean)) {
+      grammarAlerts.push("Viết hoa chữ cái đầu câu ngay sau dấu chấm/hỏi/chấm than.");
+    }
+    const commonTypos = [
+      [/\balot\b/i, "\"alot\" → viết tách thành \"a lot\""],
+      [/\b(becuase|becouse)\b/i, "Sửa chính tả thành \"because\""],
+      [/\buntill\b/i, "\"untill\" → đúng là \"until\" (1 chữ l)"],
+      [/\bdefinately\b/i, "\"definately\" → đúng là \"definitely\""],
+      [/\bmore\s+(better|easier|faster|bigger|nicer)\b/i, "Tránh dùng \"more\" trước so sánh hơn đuôi -er (chỉ dùng \"much better/easier\")"],
+      [/\bi\s+am\s+agree\b/i, "\"I am agree\" → sửa thành \"I agree\""],
+      [/\b(informations|advices|homeworks|equipments)\b/i, "Danh từ không đếm được (information, advice, homework, equipment) không thêm -s"]
+    ];
+    commonTypos.forEach(([rx, tip]) => { if (rx.test(clean)) grammarAlerts.push(tip); });
+
+    let content = 3, comm = 3, org = 3, lang = 3;
+
+    // 1. Content
+    if (words < 55) { content = 2; improvements.push(`Bài còn ngắn (${words} từ) — cần viết đủ khoảng 90–115 từ để trả lời trọn ý.`); }
+    else if (words >= 85 && words <= 125) { content = 4; strengths.push(`Độ dài rất chuẩn phòng thi PET (${words} từ).`); }
+    else if (words > 145) { content = 3; improvements.push(`Bài hơi dài (${words} từ) — nên gói gọn trong 95–120 từ để tránh lan man và sai ngữ pháp.`); }
+    else { content = 3; improvements.push(`Độ dài (${words} từ) hơi thiếu/dư nhẹ so với mức chuẩn ~100 từ.`); }
+
+    if (pid === "writing_1" && test && test.writing && test.writing.part1) {
+      const hasGreet = /^(hi|hello|dear)\b/i.test(clean);
+      const hasClose = /(cheers|best|regards|love|see you|write back|yours|bye)/i.test(clean);
+      const hasQ = clean.includes("?");
+      if (hasGreet && hasClose) { comm += 1; strengths.push("Đủ lời chào mở đầu & kết thư thân mật đúng chuẩn Email."); }
+      else improvements.push("Email cần có đủ lời chào đầu thư (Hi/Dear...) và lời kết (Cheers/See you soon...).");
+      if (hasQ) content = Math.min(5, content + 1);
+      else improvements.push("Nên có câu hỏi tự nhiên cuối email để đúng yêu cầu hỏi bạn.");
+    } else if (pid === "writing_2" && activeW2 === "story" && test && test.writing && test.writing.part2) {
+      const opener = (test.writing.part2.story.openingSentence || "").trim();
+      const headPrefix = opener.slice(0, 24).toLowerCase();
+      if (headPrefix && lower.startsWith(headPrefix)) {
+        content = Math.min(5, content + 1);
+        strengths.push("Bắt đầu chính xác bằng câu mở đầu đề bài cho.");
+      } else {
+        content = Math.max(2, content - 1);
+        improvements.push("Story bắt buộc phải mở đầu đúng bằng câu đề bài cho.");
+      }
+      const hasPast = /\b(was|were|had|went|saw|heard|felt|noticed|decided|ran|opened|looked|suddenly|immediately|finally)\b/i.test(clean);
+      if (hasPast) comm = Math.min(5, comm + 1);
+      else improvements.push("Story nên kể ở thì Quá khứ đơn/tiếp diễn và dùng từ nối kịch tính (Suddenly, Immediately...).");
+    } else {
+      const hasHook = clean.includes("?") || /\b(you|your|have you|imagine|in my view|personally)\b/i.test(clean);
+      if (hasHook) { comm = Math.min(5, comm + 1); strengths.push("Biết mở bài & tương tác với người đọc rất tốt (Article style)."); }
+      else improvements.push("Article nên có câu hỏi mở đầu thu hút bạn đọc (VD: Have you ever...?) và nêu quan điểm cá nhân.");
+      if (words >= 85 && sentences.length >= 5) content = Math.min(5, content + 1);
+    }
+
+    // 2. Organisation
+    if (paragraphs.length >= 3) { org += 1; strengths.push(`Chia bố cục ${paragraphs.length} đoạn rõ ràng, dễ chấm.`); }
+    else improvements.push("Nên tách bài thành 3–4 đoạn ngắn (Mở – Thân – Kết) thay vì viết dồn 1 khối.");
+
+    if (linkersFound.length >= 3) { org = Math.min(5, org + 1); strengths.push(`Dùng đa dạng ${linkersFound.length} từ nối B1+ (${linkersFound.slice(0, 4).join(", ")}).`); }
+    else if (linkersFound.length === 0) { org = Math.max(2, org - 1); improvements.push("Thiếu từ nối — hãy thêm however, although, because, moreover, finally..."); }
+    else improvements.push(`Mới có ${linkersFound.length} từ nối (${linkersFound.join(", ")}) — thêm 1–2 từ nối đối lập/nguyên nhân sẽ lên Band 5.`);
+
+    // 3. Language
+    if (b2VocabFound.length >= 3 && uniqueRatio >= 0.58) {
+      lang = 5;
+      strengths.push(`Từ vựng phong phú & có từ nâng cao B1+/B2 (${b2VocabFound.slice(0, 4).join(", ")}).`);
+    } else if (b2VocabFound.length >= 1 && uniqueRatio >= 0.5) {
+      lang = 4;
+      strengths.push(`Từ vựng khá ổn (${b2VocabFound.slice(0, 3).join(", ")}).`);
+    } else {
+      lang = 3;
+      improvements.push("Từ vựng còn lặp — thay các từ đơn giản (good, nice, very) bằng wonderful, thrilling, essential, definitely.");
+    }
+    if (grammarAlerts.length >= 2) lang = Math.max(2, lang - 1);
+    grammarAlerts.forEach(g => improvements.push(g));
+    if (sentences.length < 4 && words >= 50) {
+      comm = Math.max(2, comm - 1);
+      improvements.push("Câu quá dài — hãy tách thành nhiều câu rõ ràng hơn.");
+    }
+
+    content = Math.max(1, Math.min(5, content));
+    comm = Math.max(1, Math.min(5, comm));
+    org = Math.max(1, Math.min(5, org));
+    lang = Math.max(1, Math.min(5, lang));
+    const total20 = content + comm + org + lang;
+    const scale = window.LOUIS_SCALE_ENGINE.writingToScale(total20 * 2, 40);
+
+    return {
+      scores: { content, comm, org, lang },
+      total20,
+      scale,
+      words,
+      linkersFound,
+      b2VocabFound,
+      strengths,
+      improvements
+    };
+  }
+
   function renderWritingRubricFold(partId) {
     const crits = [["content","1. Content (Trả lời đủ ý)"],["comm","2. Giọng điệu phù hợp"],["org","3. Bố cục & Từ nối"],["lang","4. Từ vựng & Ngữ pháp"]];
     const tot = wRubric.content + wRubric.comm + wRubric.org + wRubric.lang;
     const sc = window.LOUIS_SCALE_ENGINE.writingToScale(tot * 2, 40);
     return `
       <details class="clean-fold" style="margin-top:0.9rem;">
-        <summary>⭐ Chấm điểm bài viết cho Bố Mẹ (Hiện tại: ${tot}/20 · ~${sc} Scale)</summary>
+        <summary>⭐ Điểm Rubric bài viết (${tot}/20 · ~${sc} Scale · ${wRubricManual ? "Bố Mẹ đã chỉnh" : "Máy chấm tự động"})</summary>
         <div style="margin-top:0.65rem;">
           ${crits.map(([k, l]) => `
             <div class="rubric-row"><span>${l}</span>
@@ -24813,6 +25010,7 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
   }
   window.setWRub = function (k, v, pid) {
     wRubric[k] = v;
+    wRubricManual = true;
     const box = document.getElementById("w-rub-wrap");
     if (box) box.innerHTML = renderWritingRubricFold(pid);
   };
@@ -24885,25 +25083,135 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     const text = (document.getElementById("w-ta")?.value || "").trim();
     const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
     if (words < 20) { showToast("Viết thêm ít nhất 20 từ trước khi nộp nhé Louis!", "#d97706"); return; }
+    const autoEval = evaluateWritingDraft(text, pid, focusMode.test);
+    if (!wRubricManual) {
+      wRubric = Object.assign({}, autoEval.scores);
+      const rubBox = document.getElementById("w-rub-wrap");
+      if (rubBox) rubBox.innerHTML = renderWritingRubricFold(pid);
+    }
     const tot = wRubric.content + wRubric.comm + wRubric.org + wRubric.lang;
     const sc = window.LOUIS_SCALE_ENGINE.writingToScale(tot * 2, 40);
-    appState.writingEssays.push({ id: "w_" + Date.now(), date: getTodayStr(), ts: Date.now(), testId: focusMode.test.testId, partId: pid, topic: `${focusMode.test.title} — ${pid === "writing_1" ? "Email" : activeW2}`, text, wordCount: words, rubric: Object.assign({}, wRubric), total20: tot, scale: sc });
+    appState.writingEssays.push({
+      id: "w_" + Date.now(), date: getTodayStr(), ts: Date.now(),
+      testId: focusMode.test.testId, partId: pid,
+      topic: `${focusMode.test.title} — ${pid === "writing_1" ? "Email" : activeW2}`,
+      text, wordCount: words, rubric: Object.assign({}, wRubric), total20: tot, scale: sc,
+      feedback: autoEval
+    });
     appState.examPartResults[`t${focusMode.test.testId}_${pid}`] = { raw: tot, max: 20, scale: sc, bestRaw: tot, attempts: 1, lastAt: Date.now() };
-    logSession({ type: "writing", title: `${focusMode.test.title} — ${pid === "writing_1" ? "Writing Part 1" : "Writing Part 2"}`, testId: focusMode.test.testId, partId: pid, skill: "writing", raw: tot, max: 20, scale: sc, durationSec: Math.max(60, Math.round((Date.now() - focusStartTs) / 1000)), essayText: text });
+    logSession({
+      type: "writing",
+      title: `${focusMode.test.title} — ${pid === "writing_1" ? "Writing Part 1" : "Writing Part 2"}`,
+      testId: focusMode.test.testId, partId: pid, skill: "writing",
+      raw: tot, max: 20, scale: sc,
+      durationSec: Math.max(60, Math.round((Date.now() - focusStartTs) / 1000)),
+      essayText: text,
+      essayFeedback: autoEval
+    });
     if (focusMode) focusMode.graded = true;
     markExamGraded();
     refreshFocusPartPills();
     markTaskAndCheckDay();
     const wRes = document.getElementById("w-res");
     if (wRes) {
-      wRes.innerHTML = `<div class="callout callout-emerald" style="margin-top:0.7rem;"><strong>✅ Đã nộp &amp; ghi nhận bài Writing (${words} từ · ~${sc} Scale) lúc ${formatTimeShort(Date.now())}!</strong><div style="margin-top:0.5rem;"><button class="btn btn-emerald btn-sm" onclick="exitFocusExercise()">◀ Quay lại bài hôm nay</button></div></div>`;
+      const gr = window.LOUIS_SCALE_ENGINE.scaleToGrade(sc);
+      wRes.innerHTML = `
+        <div class="callout ${sc >= 153 ? "callout-emerald" : "callout-amber"}" style="margin-top:0.85rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem;">
+            <strong>📊 Chấm Writing tự động: ${tot}/20 điểm (~${sc} Scale)</strong>
+            <span class="badge ${gr.cls}">${gr.short}</span>
+          </div>
+          <div style="display:flex; gap:0.35rem; flex-wrap:wrap; margin:0.45rem 0;">
+            <span class="badge badge-pass">Content: ${wRubric.content}/5</span>
+            <span class="badge badge-pass">Giọng điệu: ${wRubric.comm}/5</span>
+            <span class="badge badge-pass">Bố cục: ${wRubric.org}/5</span>
+            <span class="badge badge-pass">Ngôn ngữ: ${wRubric.lang}/5</span>
+          </div>
+          ${autoEval.strengths.length ? `<div style="font-size:0.82rem; margin-top:0.35rem;">✅ <strong>Điểm mạnh:</strong> ${autoEval.strengths.map(escHtml).join(" · ")}</div>` : ""}
+          ${autoEval.improvements.length ? `<div style="font-size:0.82rem; margin-top:0.35rem; color:var(--rose);">🎯 <strong>Gợi ý sửa để tăng điểm:</strong><ul style="margin:0.25rem 0 0 1.2rem;">${autoEval.improvements.slice(0, 4).map(x => `<li>${escHtml(x)}</li>`).join("")}</ul></div>` : ""}
+          <div style="margin-top:0.65rem; display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button class="btn btn-emerald btn-sm" onclick="exitFocusExercise()">◀ Quay lại bài hôm nay</button>
+          </div>
+        </div>`;
       wRes.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
-    triggerConfetti();
-    showToast(`💾 Đã nộp bài Writing (${words} từ) vào mục Bố Mẹ kiểm tra!`, "#059669");
+    if (sc >= 153) triggerConfetti();
+    showToast(`💾 Đã chấm & lưu Writing: ${tot}/20 (~${sc} Scale)!`, sc >= 153 ? "#059669" : "#2563eb");
   };
 
-  // --- SPEAKING (Clean) ---
+  // --- SPEAKING (Live Speech Evaluation + Photo Cards + Parent Rubric) ---
+  function evaluateSpeakingPart(step, test) {
+    const tid = test.testId;
+    const keys = step === 1 ? [`t${tid}_s1_0`, `t${tid}_s1_1`, `t${tid}_s1_2`]
+      : step === 2 ? [`t${tid}_s2`]
+      : step === 3 ? [`t${tid}_s3`]
+      : [`t${tid}_s4_0`, `t${tid}_s4_1`, `t${tid}_s4_2`];
+    let spokenSec = 0, spokenWords = 0, confSum = 0, confCnt = 0;
+    const transcripts = [];
+    keys.forEach(k => {
+      const m = spRecMeta[k];
+      if (!m) return;
+      spokenSec += Number(m.durationSec || 0);
+      spokenWords += Number(m.words || 0);
+      if (m.confidence) { confSum += m.confidence; confCnt++; }
+      if (m.transcript) transcripts.push(m.transcript);
+    });
+    const combined = transcripts.join(" ");
+    const wpm = spokenSec >= 4 && spokenWords > 0 ? Math.round((spokenWords / spokenSec) * 60) : 0;
+    const targetSec = step === 2 ? 45 : step === 3 ? 60 : 30;
+    const phrases = [
+      "foreground", "background", "looks as if", "because", "however", "although",
+      "personally", "on the other hand", "for example", "agree", "what do you think",
+      "wearing", "holding", "smiling", "in my opinion", "to be honest"
+    ].concat((test.speaking.part2 && test.speaking.part2.keyVocab) || []);
+    const phraseHits = [...new Set(phrases.filter(p => p && new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(combined)))];
+
+    let gv = 3, dm = 3, pr = 3, ic = 3, global = 3;
+    const notes = [];
+    if (spokenSec === 0) {
+      notes.push("Chưa bấm 🎙️ Ghi âm nên máy tạm giữ mức cơ bản 18/30 (140 Scale). Hãy bấm Ghi âm để máy đo tốc độ nói & từ vựng!");
+    } else {
+      if (spokenSec >= targetSec) { dm = 4; global = 4; notes.push(`✅ Thời lượng nói tốt (${spokenSec}s / mục tiêu ≥${targetSec}s).`); }
+      else { dm = 3; notes.push(`⏱️ Thời lượng nói còn ngắn (${spokenSec}s — nên nói đủ ≥${targetSec}s).`); }
+
+      if (wpm >= 95 && wpm <= 155) { pr = 4; notes.push(`✅ Tốc độ nói tự nhiên (~${wpm} từ/phút).`); }
+      else if (wpm > 0 && wpm < 95) { pr = 3; notes.push(`🐢 Tốc độ hơi chậm (~${wpm} từ/phút) — cố nói trôi chảy hơn (~110 từ/phút).`); }
+
+      if (phraseHits.length >= 3) { gv = 5; dm = 5; global = 4; notes.push(`🌟 Dùng tốt cụm ăn điểm: ${phraseHits.slice(0, 4).join(", ")}.`); }
+      else if (phraseHits.length >= 1) { gv = 4; notes.push(`👍 Đã dùng cụm gợi ý: ${phraseHits.join(", ")}.`); }
+      else if (spokenWords > 0) { notes.push("💡 Nên thêm cụm nối (because, however, in the foreground, it looks as if...) để nâng band."); }
+
+      if (confCnt && Math.round(confSum / confCnt) >= 82) { pr = Math.min(5, pr + 1); notes.push("🎤 Phát âm rõ ràng, máy nhận diện chuẩn xác."); }
+      if (spokenWords >= 60 && phraseHits.length >= 2) { ic = 4; global = Math.min(5, global + 1); }
+    }
+    return {
+      scores: { gv, dm, pr, ic, global },
+      total30: gv + dm + pr + ic + (global * 2),
+      spokenSec,
+      spokenWords,
+      wpm,
+      phraseHits,
+      transcript: combined,
+      notes
+    };
+  }
+
+  function updateSpeakingEvalBox(step) {
+    if (!focusMode || focusMode.kind !== "exam") return;
+    const ev = evaluateSpeakingPart(step, focusMode.test);
+    if (!sRubricManual) sRubric = Object.assign({}, ev.scores);
+    const tot30 = sRubric.gv + sRubric.dm + sRubric.pr + sRubric.ic + (sRubric.global * 2);
+    const sSc = window.LOUIS_SCALE_ENGINE.speakingToScale(tot30, 30);
+    const box = document.getElementById("sp-auto-box");
+    if (box) {
+      box.innerHTML = `
+        <strong>📊 Đánh giá luyện nói tự động (${tot30}/30 · ~${sSc} Scale)</strong>
+        ${ev.spokenSec ? `<div style="font-size:0.8rem; margin-top:0.25rem;">⏱️ Đã nói: <strong>${ev.spokenSec}s</strong>${ev.spokenWords ? ` · 🗣️ Nhận diện: <strong>${ev.spokenWords} từ</strong>${ev.wpm ? ` (~${ev.wpm} từ/phút)` : ""}` : ""}</div>` : ""}
+        <ul style="margin:0.3rem 0 0 1.15rem; font-size:0.8rem;">${ev.notes.map(n => `<li>${escHtml(n)}</li>`).join("")}</ul>`;
+    }
+    const sum = document.getElementById("sp-rub-summary");
+    if (sum) sum.textContent = `⭐ Bố Mẹ chấm điểm Speaking (${tot30}/30 · ~${sSc} Scale)`;
+  }
   function renderSpeaking(el, test, step) {
     const sp = test.speaking;
     let body = "";
@@ -24972,15 +25280,22 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
           <div id="sm4-${i}" class="callout callout-emerald" style="display:none;"><em>${escHtml(it.model)}</em> <button class="btn btn-sm btn-emerald" style="margin-left:0.4rem;" onclick="speakText('${jsStrAttr(it.model)}','m')">🔊</button></div>
         </div>`).join("");
     }
+    const spEv = evaluateSpeakingPart(step, test);
+    if (!sRubricManual) sRubric = Object.assign({}, spEv.scores);
     const tot30 = sRubric.gv + sRubric.dm + sRubric.pr + sRubric.ic + (sRubric.global * 2);
     const sSc = window.LOUIS_SCALE_ENGINE.speakingToScale(tot30, 30);
     el.innerHTML = `${body}
+      <div id="sp-auto-box" class="callout ${spEv.spokenSec ? "callout-emerald" : "callout-amber"}" style="margin-top:0.65rem;">
+        <strong>📊 Đánh giá luyện nói tự động (${tot30}/30 · ~${sSc} Scale)</strong>
+        ${spEv.spokenSec ? `<div style="font-size:0.8rem; margin-top:0.25rem;">⏱️ Đã nói: <strong>${spEv.spokenSec}s</strong>${spEv.spokenWords ? ` · 🗣️ Nhận diện: <strong>${spEv.spokenWords} từ</strong>${spEv.wpm ? ` (~${spEv.wpm} từ/phút)` : ""}` : ""}</div>` : ""}
+        <ul style="margin:0.3rem 0 0 1.15rem; font-size:0.8rem;">${spEv.notes.map(n => `<li>${escHtml(n)}</li>`).join("")}</ul>
+      </div>
       <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.5rem;">
         <button class="btn btn-emerald btn-lg" onclick="submitSp(${step})">💾 Ghi nhận đã luyện Speaking Part ${step}</button>
       </div>
       <div id="sp-res"></div>
       <details class="clean-fold" style="margin-top:0.85rem;">
-        <summary>⭐ Bố Mẹ chấm điểm Speaking (${tot30}/30 · ~${sSc} Scale)</summary>
+        <summary id="sp-rub-summary">⭐ Bố Mẹ chấm điểm Speaking (${tot30}/30 · ~${sSc} Scale)</summary>
         <div style="margin-top:0.6rem;">
           ${[["gv","Ngữ pháp & Từ vựng"],["dm","Mạch lạc"],["pr","Phát âm"],["ic","Tương tác"],["global","Tổng thể (x2)"]].map(([k, l]) => `
             <div class="rubric-row"><span>${l}</span>
@@ -24999,20 +25314,29 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
       if (r <= 0) { clearInterval(spCountdownId); showToast("⏰ Hết giờ nói! Tốt lắm Louis!", "#059669"); }
     }, 1000);
   };
-  window.setSRub = function (k, v) { sRubric[k] = v; renderFocusExam(); };
+  window.setSRub = function (k, v) { sRubric[k] = v; sRubricManual = true; renderFocusExam(); };
   window.submitSp = function (step) {
+    const spEv = evaluateSpeakingPart(step, focusMode.test);
+    if (!sRubricManual) sRubric = Object.assign({}, spEv.scores);
     const tot30 = sRubric.gv + sRubric.dm + sRubric.pr + sRubric.ic + (sRubric.global * 2);
     const sc = window.LOUIS_SCALE_ENGINE.speakingToScale(tot30, 30);
     appState.speakingScores[`t${focusMode.test.testId}_speaking`] = Object.assign({}, sRubric, { total30: tot30, scale: sc, ts: Date.now() });
     appState.examPartResults[`t${focusMode.test.testId}_speaking_${step}`] = { raw: sRubric.global, max: 5, scale: sc, bestRaw: sRubric.global, attempts: 1, lastAt: Date.now() };
-    logSession({ type: "speaking", title: `${focusMode.test.title} — Speaking Part ${step}`, testId: focusMode.test.testId, partId: `speaking_${step}`, skill: "speaking", raw: tot30, max: 30, scale: sc, durationSec: Math.max(60, Math.round((Date.now() - focusStartTs) / 1000)) });
+    logSession({
+      type: "speaking",
+      title: `${focusMode.test.title} — Speaking Part ${step}`,
+      testId: focusMode.test.testId, partId: `speaking_${step}`, skill: "speaking",
+      raw: tot30, max: 30, scale: sc,
+      durationSec: Math.max(spEv.spokenSec || 60, Math.round((Date.now() - focusStartTs) / 1000)),
+      speakingFeedback: spEv
+    });
     if (focusMode) focusMode.graded = true;
     markExamGraded();
     refreshFocusPartPills();
     markTaskAndCheckDay();
     const spRes = document.getElementById("sp-res");
     if (spRes) {
-      spRes.innerHTML = `<div class="callout callout-emerald" style="margin-top:0.7rem;"><strong>✅ Đã ghi nhận buổi luyện Speaking Part ${step} (~${sc} Scale) lúc ${formatTimeShort(Date.now())}!</strong><div style="margin-top:0.5rem;"><button class="btn btn-emerald btn-sm" onclick="exitFocusExercise()">◀ Quay lại bài hôm nay</button></div></div>`;
+      spRes.innerHTML = `<div class="callout callout-emerald" style="margin-top:0.7rem;"><strong>✅ Đã ghi nhận buổi luyện Speaking Part ${step}: ${tot30}/30 (~${sc} Scale) lúc ${formatTimeShort(Date.now())}!</strong><div style="margin-top:0.5rem;"><button class="btn btn-emerald btn-sm" onclick="exitFocusExercise()">◀ Quay lại bài hôm nay</button></div></div>`;
       spRes.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
     triggerConfetti();
@@ -26282,8 +26606,24 @@ window.LOUIS_TT5_PHASE_CHECKS_2 = [
     if (!l) return;
     document.getElementById("detail-modal-title").textContent = `${l.title} (${formatDateVi(l.date)} ${formatTimeShort(l.ts)})`;
     let h = `<div style="margin-bottom:0.7rem; font-size:0.86rem;"><strong>Điểm:</strong> ${l.max ? `${l.raw}/${l.max}` : "-"} ${l.scale ? `· Scale: <strong>${l.scale}</strong>` : ""}${l.lockedOut ? ` · <span class="badge badge-rose">🚫 Khóa bài do rời màn hình &gt;3 lần</span>` : l.tabSwitches > 0 ? ` · <span class="badge badge-amber">⚠️ Rời màn hình ${l.tabSwitches} lần</span>` : ""}</div>`;
-    if (l.essayText) h += `<div class="card-soft" style="white-space:pre-wrap;">${escHtml(l.essayText)}</div>`;
-    else if (l.wrongItems && l.wrongItems.length) {
+    if (l.essayText) {
+      h += `<div class="card-soft" style="white-space:pre-wrap;">${escHtml(l.essayText)}</div>`;
+      if (l.essayFeedback) {
+        const fb = l.essayFeedback;
+        h += `<div class="callout" style="font-size:0.82rem;">
+          <strong>📊 Nhận xét tự động:</strong> ${fb.words || 0} từ · Từ nối: ${fb.linkersFound ? fb.linkersFound.length : 0}
+          ${fb.strengths && fb.strengths.length ? `<div style="margin-top:0.25rem;">✅ ${fb.strengths.map(escHtml).join(" · ")}</div>` : ""}
+          ${fb.improvements && fb.improvements.length ? `<div style="margin-top:0.25rem; color:var(--rose);">🎯 ${fb.improvements.map(escHtml).join(" · ")}</div>` : ""}
+        </div>`;
+      }
+    } else if (l.speakingFeedback) {
+      const sf = l.speakingFeedback;
+      h += `<div class="callout" style="font-size:0.82rem;">
+        <strong>🗣️ Chi tiết luyện nói:</strong> Thời lượng nói ${sf.spokenSec || 0}s${sf.spokenWords ? ` · ${sf.spokenWords} từ` : ""}${sf.wpm ? ` (~${sf.wpm} từ/phút)` : ""}
+        ${sf.transcript ? `<div class="card-soft" style="margin-top:0.4rem;"><em>"${escHtml(sf.transcript)}"</em></div>` : ""}
+        ${sf.notes && sf.notes.length ? `<ul style="margin:0.35rem 0 0 1.15rem;">${sf.notes.map(n => `<li>${escHtml(n)}</li>`).join("")}</ul>` : ""}
+      </div>`;
+    } else if (l.wrongItems && l.wrongItems.length) {
       h += l.wrongItems.map((w, i) => {
         const mb = appState.mistakeBank[w.questionId] || {};
         const rsn = mb.reason, nt = mb.note;
